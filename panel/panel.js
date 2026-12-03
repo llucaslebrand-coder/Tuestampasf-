@@ -1526,58 +1526,78 @@
     return out;
   }
 
+  /* Recibo con los colores de la marca: sirve de comprobante y de propaganda */
   async function pdfRecibo(r) {
     const logo = await cargarLogo();
+    const AZUL = [0.051, 0.31, 0.639], MARINO = [0.106, 0.165, 0.431], CELESTE = [0.91, 0.94, 0.99], BLANCO = [1, 1, 1], GRIS = [0.36, 0.39, 0.47];
     const x0 = 15, x1 = 195, items = [];
-    const T = (s, x, y, ptz, bold = false, extra = {}) => items.push({ t: 'texto', s: String(s), x, y, pt: ptz, bold, ...extra });
-    const derecha = (s, x, y, ptz, bold = false) => T(s, x - anchoTexto(String(s), ptz, bold), y, ptz, bold);
+    const T = (s, x, y, ptz, bold = false, color = null) => items.push({ t: 'texto', s: String(s), x, y, pt: ptz, bold, color });
+    const derecha = (s, x, y, ptz, bold = false, color = null) => T(s, x - anchoTexto(String(s), ptz, bold), y, ptz, bold, color);
+    const centro = (s, y, ptz, bold = false, color = null) => T(s, 105 - anchoTexto(String(s), ptz, bold) / 2, y, ptz, bold, color);
     const linea = (y, gris = 0.75, w = 0.4) => items.push({ t: 'linea', x: x0, y, x2: x1, gris, w });
     const t = Store.data.config.tienda || {};
-    // Encabezado
-    if (logo) items.push({ t: 'logo', x: x0, y: 12, s: 24 });
-    T('Tu Estampa SF', x0 + 28, 20, 16, true);
-    T('Remeras estampadas y estampas DTF · Santa Fe', x0 + 28, 26, 9);
-    if (t.whatsapp) T(`WhatsApp ${t.whatsapp}${t.alias ? ` · Alias ${t.alias}` : ''}`, x0 + 28, 31, 9);
-    derecha('RECIBO', x1, 20, 20, true);
-    derecha(`N° ${String(r.numero).padStart(4, '0')}`, x1, 27, 11, true);
-    derecha(`Fecha: ${fmtDate(r.fecha)}`, x1, 32.5, 10);
-    linea(39, 0.2, 0.8);
+    const cfgT = window.TIENDA_CONFIG || {};
+    const wa = t.whatsapp || cfgT.whatsapp || '';
+    const ig = String(t.instagram || cfgT.instagram || 'tuestampasf').replace(/^@/, '');
+    const web = location.host || 'tuestampasf.llucaslebrand.workers.dev';
+    // Banda azul de arriba con el logo
+    items.push({ t: 'caja', x: 0, y: 0, w: 210, h: 42, color: MARINO });
+    items.push({ t: 'caja', x: 0, y: 38, w: 210, h: 4, color: AZUL });
+    if (logo) { items.push({ t: 'circulo', x: x0 + 14, y: 19, r: 14.5, color: BLANCO }); items.push({ t: 'logo', x: x0 + 4.2, y: 9.2, s: 19.6 }); }
+    T('Tu Estampa SF', x0 + 34, 17, 20, true, BLANCO);
+    T('Remeras personalizadas · Estampas DTF · Stickers', x0 + 34, 24, 10, false, [0.8, 0.86, 0.97]);
+    T(`WhatsApp ${wa}   ·   Instagram @${ig}`, x0 + 34, 30.5, 9.5, true, BLANCO);
+    derecha('RECIBO', x1, 16, 18, true, BLANCO);
+    derecha(`N° ${String(r.numero).padStart(4, '0')}`, x1, 23, 11, true, BLANCO);
+    derecha(`Fecha: ${fmtDate(r.fecha)}`, x1, 29, 10, false, [0.8, 0.86, 0.97]);
     // Quién paga y cuánto
-    let y = 48;
-    T('Recibí de:', x0, y, 10); T(r.cliente || '—', x0 + 22, y, 12, true);
+    let y = 54;
+    T('Recibí de', x0, y, 9, false, GRIS); T(r.cliente || '—', x0 + 22, y, 13, true, MARINO);
     y += 8;
-    T('La suma de pesos:', x0, y, 10);
-    const letras = `${enLetras(r.monto)} ($ ${Math.round(r.monto).toLocaleString('es-AR')})`;
+    T('La suma de pesos', x0, y, 9, false, GRIS);
+    const letras = enLetras(r.monto);
     T(letras.charAt(0).toUpperCase() + letras.slice(1), x0 + 33, y, 11, true);
-    y += 7;
-    T(`Forma de pago: ${r.forma}${r.pedido ? ` · Pedido #${r.pedidoNumero || ''}` : ''}`, x0, y, 10);
+    y += 6.5;
+    T(`Forma de pago: ${r.forma}${r.pedido ? `   ·   Pedido #${r.pedidoNumero || ''}` : ''}`, x0, y, 9.5, false, GRIS);
+    // Monto destacado
+    items.push({ t: 'caja', x: x1 - 52, y: 47, w: 52, h: 20, color: CELESTE });
+    derecha('Recibido', x1 - 4, 53, 9, false, GRIS);
+    derecha(money(r.monto), x1 - 4, 62, 17, true, AZUL);
     // Detalle
-    y += 10;
-    items.push({ t: 'caja', x: x0, y: y - 4.6, w: x1 - x0, h: 6.6 });
-    T('Cant.', x0 + 2, y, 9, true); T('En concepto de', x0 + 18, y, 9, true); derecha('Importe', x1 - 2, y, 9, true);
-    y += 7;
-    r.renglones.forEach((l) => {
+    y += 11;
+    items.push({ t: 'caja', x: x0, y: y - 5, w: x1 - x0, h: 7.4, color: AZUL });
+    T('Cant.', x0 + 3, y, 9, true, BLANCO); T('En concepto de', x0 + 19, y, 9, true, BLANCO); derecha('Importe', x1 - 3, y, 9, true, BLANCO);
+    y += 8;
+    r.renglones.forEach((l, i) => {
       let det = String(l.det);
-      const max = x1 - x0 - 50;
+      const max = x1 - x0 - 52;
       if (anchoTexto(det, 10, false) > max) { while (anchoTexto(det + '…', 10, false) > max) det = det.slice(0, -1); det += '…'; }
-      T(String(l.cant), x0 + 2, y, 10); T(det, x0 + 18, y, 10);
-      if (Number(l.imp) > 0) derecha(money(l.imp), x1 - 2, y, 10);
-      y += 6;
-      linea(y - 4, 0.88, 0.3);
+      if (i % 2) items.push({ t: 'caja', x: x0, y: y - 4.8, w: x1 - x0, h: 6.6, color: [0.965, 0.973, 0.988] });
+      T(String(l.cant), x0 + 3, y, 10); T(det, x0 + 19, y, 10);
+      if (Number(l.imp) > 0) derecha(money(l.imp), x1 - 3, y, 10);
+      y += 6.6;
     });
+    linea(y - 3.6, 0.8, 0.3);
     // Totales
     y += 4;
-    const fila = (lbl, val, bold = false, ptz = 10) => { derecha(lbl, x1 - 42, y, ptz, bold); derecha(val, x1 - 2, y, ptz, bold); y += 6.5; };
+    const fila = (lbl, val, bold = false, ptz = 10, color = null) => { derecha(lbl, x1 - 44, y, ptz, bold, color); derecha(val, x1 - 3, y, ptz, bold, color); y += 6.5; };
     fila('Total del trabajo', money(r.total));
     if (r.anterior > 0) fila('Pagado antes', money(r.anterior));
-    fila('Recibido en este recibo', money(r.monto), true, 12);
-    fila(r.saldo > 0 ? 'Saldo pendiente' : 'Saldo', r.saldo > 0 ? money(r.saldo) : 'Pagado', r.saldo > 0);
-    if (r.nota) { y += 2; T(`Nota: ${r.nota}`, x0, y, 9); y += 6; }
-    // Firma y aclaración
-    y = Math.max(y + 16, 150);
-    items.push({ t: 'linea', x: x1 - 70, y, x2: x1, gris: 0.4, w: 0.4 });
-    T('Firma y aclaración', x1 - 57, y + 5, 9);
-    T('Documento no válido como factura.', x0, y + 5, 8, false);
+    fila('Recibido en este recibo', money(r.monto), true, 11, AZUL);
+    fila(r.saldo > 0 ? 'Saldo pendiente' : 'Saldo', r.saldo > 0 ? money(r.saldo) : 'Pagado', true, 10, r.saldo > 0 ? [0.7, 0.15, 0.12] : [0.12, 0.48, 0.24]);
+    if (r.nota) { y += 2; T(`Nota: ${r.nota}`, x0, y, 9, false, GRIS); y += 6; }
+    // Firma
+    y = Math.max(y + 14, 150);
+    items.push({ t: 'linea', x: x1 - 70, y, x2: x1, gris: 0.45, w: 0.4 });
+    T('Firma y aclaración', x1 - 57, y + 5, 9, false, GRIS);
+    T('¡Gracias por tu compra!', x0, y - 2, 13, true, MARINO);
+    T('Documento no válido como factura.', x0, y + 5, 8, false, GRIS);
+    // Banda de abajo: contacto y lo que hacemos (sirve de propaganda)
+    items.push({ t: 'caja', x: 0, y: 262, w: 210, h: 35, color: MARINO });
+    items.push({ t: 'caja', x: 0, y: 262, w: 210, h: 2.5, color: AZUL });
+    centro('¿Necesitás remeras, buzos o stickers con tu diseño?', 274, 12, true, BLANCO);
+    centro('Diseñalo online y mirá cómo queda antes de pedirlo', 281, 10, false, [0.8, 0.86, 0.97]);
+    centro(`${web}   ·   WhatsApp ${wa}   ·   @${ig}`, 289, 9.5, true, BLANCO);
     return pdfEtiquetas([items], logo);
   }
 
@@ -1594,6 +1614,7 @@
       <form id="rf" class="form-grid">
         <label class="field"><span class="field-label">Recibí de</span><input type="text" id="rf-cli" maxlength="80" value="${esc(p ? p.cliente : '')}" required></label>
         <label class="field"><span class="field-label">Fecha</span><input type="date" id="rf-fecha" value="${hoy}"></label>
+        <label class="field"><span class="field-label">WhatsApp del cliente (para mandárselo)</span><input type="tel" id="rf-tel" maxlength="30" placeholder="342 4123456" value="${esc(p ? p.telefono || '' : '')}"></label>
         <div class="field full"><span class="field-label">En concepto de</span><div id="rf-lin"></div><button type="button" class="panel-btn" id="rf-add">＋ Agregar renglón</button></div>
         <label class="field"><span class="field-label">Total del trabajo ($)</span><input type="number" id="rf-total" min="0" step="1" value="${p ? Math.round(p.total) : ''}"></label>
         <label class="field"><span class="field-label">Monto que recibís ahora ($)</span><input type="number" id="rf-monto" min="1" step="1" value="${montoSug || ''}" required></label>
@@ -1644,7 +1665,7 @@
           numero: (cfg.ultimo || 0) + 1, fecha: new Date(`${$('#rf-fecha', body).value || hoy}T12:00:00`).toISOString(),
           cliente, renglones: lineas, total, anterior: anteriores, monto, saldo: Math.max(0, total - anteriores - monto),
           forma: $('#rf-forma', body).value, nota: $('#rf-nota', body).value.trim(),
-          pedido: p ? p.id : null, pedidoNumero: p ? p.numero : null, telefono: p ? p.telefono || '' : '',
+          pedido: p ? p.id : null, pedidoNumero: p ? p.numero : null, telefono: $('#rf-tel', body).value.trim(),
         };
         const btn = $('#rf-ok', body);
         btn.disabled = true; btn.textContent = 'Emitiendo…';
@@ -1672,9 +1693,9 @@
       <div class="row-actions" style="justify-content:flex-start">
         <button type="button" class="download" id="rc-pdf">↓ Descargar PDF</button>
         ${navigator.canShare && navigator.canShare({ files: [archivo] }) ? '<button type="button" class="panel-btn primary" id="rc-share">Compartir (WhatsApp, mail…)</button>' : ''}
-        ${wa ? '<button type="button" class="panel-btn" id="rc-wa">Avisarle por WhatsApp</button>' : ''}
+        ${wa ? '<button type="button" class="panel-btn" id="rc-wa">Abrir su chat de WhatsApp</button>' : ''}
       </div>
-      <p class="field-help">En el celular, «Compartir» manda el PDF directo por WhatsApp. En la PC, descargalo y adjuntalo en el chat.</p>
+      <p class="field-help">En el celular, <b>«Compartir»</b> te deja elegir WhatsApp y mandar el PDF directo al cliente. En la PC, descargá el PDF, tocá «Abrir su chat de WhatsApp» y adjuntalo ahí.</p>
       <div class="row-actions"><button type="button" class="panel-btn" data-close>Listo</button></div>`, (body) => {
       $('#rc-pdf', body).addEventListener('click', () => downloadBlob(blob, nombre));
       const sh = $('#rc-share', body);
@@ -2222,9 +2243,13 @@
       items.forEach((it) => {
         if (it.t === 'borde') s += `q 0.6 G 0.4 w [2 2] 0 d ${pt(it.x)} ${Y(it.y + it.h)} ${pt(it.w)} ${pt(it.h)} re S Q\n`;
         if (it.t === 'linea') s += `q ${it.gris ?? 0.6} G ${it.w || 0.4} w ${pt(it.x)} ${Y(it.y)} m ${pt(it.x2)} ${Y(it.y)} l S Q\n`;
-        if (it.t === 'caja') s += `q 0.93 0.95 0.98 rg ${pt(it.x)} ${Y(it.y + it.h)} ${pt(it.w)} ${pt(it.h)} re f Q\n`;
+        if (it.t === 'caja') s += `q ${(it.color || [0.93, 0.95, 0.98]).map((c) => c.toFixed(3)).join(' ')} rg ${pt(it.x)} ${Y(it.y + it.h)} ${pt(it.w)} ${pt(it.h)} re f Q\n`;
+        if (it.t === 'circulo') {
+          const cx = Number(pt(it.x)), cy = Number(Y(it.y)), r = Number(pt(it.r)), k = r * 0.5523;
+          s += `q ${(it.color || [1, 1, 1]).map((c) => c.toFixed(3)).join(' ')} rg ${cx + r} ${cy} m ${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} c ${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} c ${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r} c ${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} c f Q\n`;
+        }
         if (it.t === 'logo' && logo) s += `q ${pt(it.s)} 0 0 ${pt(it.s)} ${pt(it.x)} ${Y(it.y + it.s)} cm /Logo Do Q\n`;
-        if (it.t === 'texto') s += `BT /${it.bold ? 'F2' : 'F1'} ${it.pt.toFixed(2)} Tf ${pt(it.x)} ${Y(it.y)} Td (${enc(it.s)}) Tj ET\n`;
+        if (it.t === 'texto') s += `BT ${it.color ? `${it.color.map((c) => c.toFixed(3)).join(' ')} rg ` : '0 g '}/${it.bold ? 'F2' : 'F1'} ${it.pt.toFixed(2)} Tf ${pt(it.x)} ${Y(it.y)} Td (${enc(it.s)}) Tj ET\n`;
         if (it.t === 'barras') it.bars.forEach((b) => { s += `${pt(it.x + b.x * it.mod)} ${Y(it.y + it.h)} ${pt(b.w * it.mod)} ${pt(it.h)} re f\n`; });
       });
       const content = add({ stream: s });
