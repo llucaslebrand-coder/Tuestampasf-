@@ -365,3 +365,12 @@ html, body { overflow-x: clip; }
 /* Que las cajas del cotizador no se salgan de la pantalla en el celular (la tabla se desliza adentro) */
 .quote > *, .quote details, .quote .box { min-width: 0; }
 .quote .table-wrap { overflow-x: auto; }
+
+/* Otros trabajos del pedido */
+.libre-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 8px; margin-bottom: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: #fbfcff; }
+.libre-row label { display: grid; gap: 3px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.libre-row input, .libre-row select { height: 36px; }
+.libre-row input[type=number] { width: 74px; }
+.libre-row .libre-det { flex: 1 1 160px; }
+.libre-row .libre-det input { width: 100%; }
+.libre-sub { align-self: center; min-width: 70px; text-align: right; color: var(--navy); }

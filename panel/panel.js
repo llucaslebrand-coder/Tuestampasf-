@@ -112,6 +112,7 @@
     merma: 15,         // % extra por separaciones y desperdicio
     ganancia: 100,     // % de ganancia sobre el costo del DTF
     fijo: 1500,        // fijo por estampa (planchado, tiempo)
+    servicio: 2000,    // estampado sobre una prenda que trae el cliente (por planchada)
     diseno: 5000,      // cargo por armar el diseño (opcional)
     redondeo: 500,     // redondear precios hacia arriba
     // DTF a la venta (página «Imprimí tu DTF» de la tienda)
@@ -511,7 +512,7 @@
       if (p.stock_descontado || ['entregado', 'cancelado'].includes(p.estado)) continue;
       const enEspera = p.estado === 'sena' && !p.sena_pagada;   // todavía no pagaron la seña
       for (const it of p.items || []) {
-        if (it.tipo === 'dtf' || !it.color) continue;
+        if (it.tipo || !it.color) continue;
         const f = fila(it.modelo_id, it.color, it.talle);
         const n = Number(it.cantidad) || 1;
         if (enEspera) f.espera += n; else { f.piden += n; if (!f.pedidos.includes(p)) f.pedidos.push(p); }
@@ -689,6 +690,7 @@
 
   function itemsResumen(p) {
     return (p.items || []).map((it) => {
+      if (it.tipo === 'libre') return `${it.cantidad}× ${textoLibre(it)}`;
       if (it.tipo === 'dtf') {
         const copias = (it.layout || []).length;
         const uv = it.material === 'uv';
@@ -734,6 +736,57 @@
      cantidad; se acomodan en el lienzo y se calcula el precio igual
      que en la página de DTF de la tienda (por metro o sueltas).
      ========================================================= */
+  /* =========================================================
+     OTROS TRABAJOS: renglones libres de un pedido, para combinar
+     en el mismo pedido estampado sobre prendas del cliente,
+     stickers UV, estampas DTF sueltas u otra cosa.
+     item: { tipo: 'libre', categoria, cantidad, detalle, ancho, alto, precio }
+     ========================================================= */
+  const CATEGORIAS = { servicio: 'Estampado en prenda del cliente', uv: 'Stickers UV', dtf: 'Estampas DTF', otro: 'Otro' };
+  /* Precio sugerido por unidad: stickers y DTF según su tamaño, el estampado según el cotizador */
+  function precioLibre(cat, w, h) {
+    const c = cotizador();
+    if (cat === 'servicio') return Number(c.servicio) || 0;
+    if (!(w > 0 && h > 0) || (cat !== 'uv' && cat !== 'dtf')) return 0;
+    const uv = cat === 'uv';
+    const costoCm2 = (uv ? Number(c.uvCosto) || 12000 : c.metro) / ((uv ? Number(c.uvRollo) || 27 : c.ancho) * 100) * (1 + c.merma / 100);
+    return roundUp(w * h * costoCm2 * (1 + c.ganancia / 100) + (Number(uv ? c.uvFijo : c.dtfFijo) || 0), c.redondeo);
+  }
+  const textoLibre = (it) => `${CATEGORIAS[it.categoria] || 'Otro'}${it.detalle ? `: ${it.detalle}` : ''}${it.ancho > 0 && it.alto > 0 ? ` (${num(it.ancho, 1)} × ${num(it.alto, 1)} cm)` : ''}`;
+  /* Dibuja la lista editable de renglones libres en "box" y avisa los cambios */
+  function editorLibres(box, libres, alCambiar) {
+    const draw = () => {
+      box.innerHTML = libres.map((l, i) => `<div class="libre-row" data-i="${i}">
+        <label>Qué<select data-k="categoria">${Object.entries(CATEGORIAS).map(([k, t]) => `<option value="${k}" ${l.categoria === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label>Cant.<input type="number" data-k="cantidad" min="1" value="${l.cantidad}"></label>
+        <label class="libre-det">Detalle<input type="text" data-k="detalle" maxlength="80" value="${esc(l.detalle || '')}" placeholder="${l.categoria === 'servicio' ? 'Ej.: buzos del cliente, logo en pecho' : 'Ej.: logo de la empresa'}"></label>
+        ${l.categoria === 'uv' || l.categoria === 'dtf' ? `<label>Ancho<input type="number" data-k="ancho" min="0" step="0.5" value="${l.ancho || ''}" placeholder="cm"></label><label>Alto<input type="number" data-k="alto" min="0" step="0.5" value="${l.alto || ''}" placeholder="cm"></label>` : ''}
+        <label>$ c/u<input type="number" data-k="precio" min="0" step="50" value="${l.precio || ''}"></label>
+        <b class="libre-sub">${money((Number(l.precio) || 0) * (Number(l.cantidad) || 0))}</b>
+        <button type="button" class="icon-btn danger" aria-label="Quitar renglón">✕</button></div>`).join('');
+      $$('.libre-row', box).forEach((r) => {
+        const i = Number(r.dataset.i), l = libres[i];
+        $$('[data-k]', r).forEach((inp) => inp.addEventListener('change', () => {
+          const k = inp.dataset.k;
+          l[k] = ['categoria', 'detalle'].includes(k) ? inp.value : Math.max(0, Number(inp.value) || 0);
+          if (k === 'cantidad') l.cantidad = Math.max(1, Math.round(l.cantidad));
+          // Al cambiar qué es o su medida, se sugiere el precio (si no lo escribiste a mano)
+          if (['categoria', 'ancho', 'alto'].includes(k) && !l.precioManual) l.precio = precioLibre(l.categoria, l.ancho, l.alto) || l.precio;
+          if (k === 'precio') l.precioManual = true;
+          draw(); alCambiar();
+        }));
+        r.querySelector('button').addEventListener('click', () => { libres.splice(i, 1); draw(); alCambiar(); });
+      });
+    };
+    draw();
+    return draw;
+  }
+  const sumaLibres = (libres) => libres.reduce((a, l) => a + (Number(l.precio) || 0) * (Number(l.cantidad) || 0), 0);
+  const limpiarLibres = (libres) => libres.filter((l) => l.cantidad > 0 && (l.detalle || l.precio || l.categoria !== 'otro')).map((l) => ({
+    tipo: 'libre', categoria: l.categoria, cantidad: Math.max(1, Math.round(Number(l.cantidad) || 1)), detalle: String(l.detalle || '').trim(),
+    ancho: Number(l.ancho) || 0, alto: Number(l.alto) || 0, precio: Math.round(Number(l.precio) || 0),
+  }));
+
   /* material: 'dtf' (estampas para planchar) o 'uv' (stickers DTF UV) */
   function pedidoDtfForm(material = 'dtf') {
     const cfg = cotizador();
@@ -946,8 +999,10 @@
   /* Formulario de pedido: nuevo, o editar uno existente (pasando su id) */
   function pedidoForm(pref = {}, editId = null) {
     const orig = editId ? Store.data.pedidos.find((x) => x.id === editId) : null;
-    const remerasOrig = orig ? (orig.items || []).filter((x) => x.tipo !== 'dtf') : [];
-    const soloDtf = !!orig && !remerasOrig.length;   // pedido de DTF solo: no se editan remeras ni estampas
+    const remerasOrig = orig ? (orig.items || []).filter((x) => !x.tipo) : [];
+    const libresOrig = orig ? (orig.items || []).filter((x) => x.tipo === 'libre') : [];
+    const lienzosOrig = orig ? (orig.items || []).filter((x) => x.tipo === 'dtf') : [];   // lienzos de DTF o stickers (se mantienen)
+    const soloDtf = !!orig && !remerasOrig.length;   // sin remeras nuestras: la sección de remeras arranca apagada
     if (orig) {
       const it0 = remerasOrig[0] || {};
       pref = { cliente: orig.cliente, telefono: orig.telefono, modelo_id: it0.modelo_id, estampas: it0.estampas, total: orig.total, notas: orig.notas };
@@ -960,12 +1015,14 @@
       <form id="pf" class="form-grid">
         <label class="field"><span class="field-label">Cliente</span><input type="text" id="pf-cli" required maxlength="80" value="${esc(pref.cliente || '')}"></label>
         <label class="field"><span class="field-label">WhatsApp</span><input type="tel" id="pf-tel" placeholder="Ej.: 3424 123456" value="${esc(pref.telefono || '')}"></label>
-        <div style="display:${soloDtf ? 'none' : 'contents'}">
+        <label class="check full"><input type="checkbox" id="pf-con-rem" ${soloDtf ? '' : 'checked'}> Lleva remeras nuestras (descuentan stock)</label>
+        <div id="pf-rem" style="display:${soloDtf ? 'none' : 'contents'}">
         <label class="field"><span class="field-label">Modelo</span><select id="pf-mod">${modelos.map((m) => `<option value="${m.id}" ${m === m0 ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')}</select></label>
         <div class="field full"><span class="field-label">Remeras (mismo diseño para todas)</span><div id="pf-lin"></div><button type="button" class="panel-btn" id="pf-lin-add">＋ Otro talle o color</button></div>
         <div class="field full"><span class="field-label">Estampas</span><div id="pf-est"></div><button type="button" class="panel-btn" id="pf-add">＋ Agregar estampa</button></div>
         </div>
-        ${soloDtf ? `<div class="field full"><span class="field-label">Pedido</span><ul class="order-items">${itemsResumen(orig).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
+        ${lienzosOrig.length ? `<div class="field full"><span class="field-label">Lienzos de DTF o stickers del pedido</span><ul class="order-items">${itemsResumen({ items: lienzosOrig }).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
+        <div class="field full"><span class="field-label">Otros trabajos (estampado en prenda del cliente, stickers UV, DTF…)</span><div id="pf-libres"></div><button type="button" class="panel-btn" id="pf-libre-add">＋ Agregar trabajo</button></div>
         <label class="field"><span class="field-label">Total ($) · ${orig ? 'el importe acordado' : 'se calcula solo, podés cambiarlo'}</span><input type="number" id="pf-total" min="0" step="100" value="${Math.round(pref.total || 0)}"></label>
         ${orig
     ? `<label class="field"><span class="field-label">Seña ($) · 0 si no hay</span><input type="number" id="pf-sena" min="0" step="100" value="${Math.round(Number(orig.sena) || 0)}"></label>
@@ -1022,15 +1079,22 @@
       let calculado = 0;
       function recalc() {
         const m = modeloDe(mod.value);
+        const conRem = $('#pf-con-rem', body).checked;
         const r = calcular(cotizador(), { modelo_id: mod.value, prendas: 1, base: 0, diseno: false, estampas: rows });
         // Cada renglón con el precio de su talle (los talles grandes pueden costar más)
-        const partes = lineas.map((l) => ({ ...l, unit: precioTalle(m, l.talle) + r.estPorPrenda, cant: Number(l.cantidad) || 0 }));
+        const partes = conRem ? lineas.map((l) => ({ ...l, unit: precioTalle(m, l.talle) + r.estPorPrenda, cant: Number(l.cantidad) || 0 })) : [];
         const prendas = partes.reduce((a, l) => a + l.cant, 0);
-        calculado = Math.round(partes.reduce((a, l) => a + l.unit * l.cant, 0));
+        const otros = sumaLibres(libres);
+        // Lienzos de DTF o stickers que ya tenía el pedido: su precio (por pieza o por metro)
+        const lienzos = lienzosOrig.reduce((a, it) => a + (it.modo === 'sueltas'
+          ? (it.piezas || []).reduce((s, pz) => s + (Number(pz.precio) || 0) * (Number(pz.cantidad) || 1), 0)
+          : (Number(it.precio_metro) || 0) * (Number(it.largo) || 0) / 100), 0);
+        calculado = Math.round(partes.reduce((a, l) => a + l.unit * l.cant, 0) + otros + lienzos);
         const unitarios = [...new Set(partes.map((l) => l.unit))];
-        $('#pf-calc', body).innerHTML = `Calculado: <b>${money(calculado)}</b> = ${unitarios.length === 1
-          ? `${prendas} ${prendas === 1 ? 'remera' : 'remeras'} × ${money(unitarios[0])} (remera ${money(partes[0] ? precioTalle(m, partes[0].talle) : m.precio)}${r.estPorPrenda ? ` + estampas ${money(r.estPorPrenda)}` : ''})`
-          : `${partes.map((l) => `${l.cant} × T${esc(l.talle)} ${money(l.unit)}`).join(' + ')}${r.estPorPrenda ? ` (incluye estampas ${money(r.estPorPrenda)} c/u)` : ''}`}`;
+        const txtRem = !partes.length ? '' : unitarios.length === 1
+          ? `${prendas} ${prendas === 1 ? 'remera' : 'remeras'} × ${money(unitarios[0])} (remera ${money(precioTalle(m, partes[0].talle))}${r.estPorPrenda ? ` + estampas ${money(r.estPorPrenda)}` : ''})`
+          : `${partes.map((l) => `${l.cant} × T${esc(l.talle)} ${money(l.unit)}`).join(' + ')}${r.estPorPrenda ? ` (incluye estampas ${money(r.estPorPrenda)} c/u)` : ''}`;
+        $('#pf-calc', body).innerHTML = `Calculado: <b>${money(calculado)}</b>${txtRem || otros ? ' = ' : ''}${txtRem}${txtRem && otros ? ' + ' : ''}${otros ? `otros trabajos ${money(otros)}` : ''}${lienzos ? `${txtRem || otros ? ' + ' : ''}DTF/stickers ya cargados ${money(lienzos)}` : ''}`;
         if (!manual) totalInp.value = calculado;
         $('#pf-recalc', body).hidden = !manual || Number(totalInp.value) === calculado;
       }
@@ -1038,6 +1102,12 @@
       $('#pf-recalc', body).addEventListener('click', () => { manual = false; recalc(); });
       mod.addEventListener('change', drawLin);
       $('#pf-lin-add', body).addEventListener('click', () => { const u = lineas[lineas.length - 1]; lineas.push({ color: u.color, talle: u.talle, cantidad: 1 }); drawLin(); });
+      // Remeras nuestras: se pueden apagar para pedidos de solo trabajos (estampado, stickers…)
+      $('#pf-con-rem', body).addEventListener('change', (e) => { $('#pf-rem', body).style.display = e.target.checked ? 'contents' : 'none'; recalc(); });
+      // Otros trabajos
+      const libres = libresOrig.map((l) => ({ ...l, precioManual: true }));
+      const drawLibres = editorLibres($('#pf-libres', body), libres, () => recalc());
+      $('#pf-libre-add', body).addEventListener('click', () => { libres.push({ categoria: 'servicio', cantidad: 1, detalle: '', ancho: 0, alto: 0, precio: precioLibre('servicio') }); drawLibres(); recalc(); });
       const estBox = $('#pf-est', body);
       const rows = est.map((e) => ({ ...e }));
       drawLin();
@@ -1066,12 +1136,19 @@
         try {
           const imgs = [];
           for (const f of $('#pf-img', body).files) imgs.push(await Store.putImage(f));
-          if (orig) { await guardarEdicion(orig, { body, imgs, cliente, soloDtf, items: soloDtf ? orig.items : lineas.map((l) => ({ modelo_id: mod.value, color: l.color, talle: l.talle, cantidad: l.cantidad, estampas: rows.map((e) => ({ ...e })) })) }); return; }
+          // Remeras (si lleva) + lienzos de DTF que ya tenía + otros trabajos
+          const conRem = $('#pf-con-rem', body).checked;
+          const items = [
+            ...(conRem ? lineas.map((l) => ({ modelo_id: mod.value, color: l.color, talle: l.talle, cantidad: l.cantidad, estampas: rows.map((e) => ({ ...e })) })) : []),
+            ...lienzosOrig, ...limpiarLibres(libres),
+          ];
+          if (!items.length) { toast('El pedido no tiene nada: marcá remeras o agregá un trabajo.', true); btn.disabled = false; btn.textContent = orig ? 'Guardar cambios' : 'Guardar pedido'; return; }
+          if (orig) { await guardarEdicion(orig, { body, imgs, cliente, soloDtf, items }); return; }
           const numero = Store.mode === 'local' ? Store.data.pedidos.reduce((a, p) => Math.max(a, p.numero || 0), 0) + 1 : undefined;
           const p = {
             id: uid(), fecha: new Date().toISOString(), origen: 'panel', cliente,
             telefono: $('#pf-tel', body).value.trim(),
-            items: lineas.map((l) => ({ modelo_id: mod.value, color: l.color, talle: l.talle, cantidad: l.cantidad, estampas: rows.map((e) => ({ ...e })) })),
+            items,
             total: Number($('#pf-total', body).value) || 0,
             estado: $('#pf-est-sel', body).value, imagenes: imgs, notas: $('#pf-notas', body).value.trim(), stock_descontado: false,
           };
@@ -1105,7 +1182,7 @@
     if (orig.stock_descontado) {
       const cuenta = (its) => {
         const m = new Map();
-        (its || []).filter((x) => x.tipo !== 'dtf').forEach((x) => { const k = `${x.modelo_id}|${x.color}|${x.talle}`; m.set(k, (m.get(k) || 0) + (Number(x.cantidad) || 1)); });
+        (its || []).filter((x) => !x.tipo).forEach((x) => { const k = `${x.modelo_id}|${x.color}|${x.talle}`; m.set(k, (m.get(k) || 0) + (Number(x.cantidad) || 1)); });
         return m;
       };
       const antes = cuenta(orig.items), despues = cuenta(items);
@@ -1127,7 +1204,7 @@
   async function descontarStockPedido(p, silencioso = false) {
     const faltan = [];
     for (const it of p.items || []) {
-      if (it.tipo === 'dtf') continue;   // el DTF solo no usa remeras del stock
+      if (it.tipo) continue;   // DTF, stickers y otros trabajos no usan remeras del stock
       const v = Store.data.variantes.find((x) => x.modelo_id === it.modelo_id && x.color === it.color && x.talle === it.talle);
       if (!v) { faltan.push(`${it.color} T${it.talle}`); continue; }
       await changeStock(v, -(Number(it.cantidad) || 1), 'pedido', `Pedido #${p.numero || ''} · ${p.cliente}`);
@@ -1156,6 +1233,15 @@
     const costoCm2 = c.metro / (c.ancho * 100) * (1 + c.merma / 100);
     let remeras = 0, dtf = 0, unidades = 0;
     (p.items || []).forEach((it) => {
+      if (it.tipo === 'libre') {
+        // Stickers o DTF con medida: el film que usan; el estampado sobre prenda del cliente no tiene costo de material
+        if ((it.categoria === 'uv' || it.categoria === 'dtf') && it.ancho > 0 && it.alto > 0) {
+          const uv = it.categoria === 'uv';
+          const cm2 = (uv ? Number(c.uvCosto) || 12000 : c.metro) / ((uv ? Number(c.uvRollo) || 27 : c.ancho) * 100) * (1 + c.merma / 100);
+          dtf += it.ancho * it.alto * cm2 * (Number(it.cantidad) || 1);
+        }
+        return;
+      }
       if (it.tipo === 'dtf') {
         // Film usado: largo del lienzo (o lo que ocupan las sueltas) al costo del metro, según el ancho
         const uv = it.material === 'uv';
@@ -1201,7 +1287,7 @@
     entregados.forEach((p) => {
       const c = costoPedido(p);
       ventas += Number(p.total) || 0; cRem += c.remeras; cDtf += c.dtf; unidades += c.unidades; comis += comisionDe(p);
-      (p.items || []).filter((it) => it.tipo !== 'dtf').forEach((it) => {
+      (p.items || []).filter((it) => !it.tipo).forEach((it) => {
         porColor[it.color] = (porColor[it.color] || 0) + (Number(it.cantidad) || 1);
         porTalle[it.talle] = (porTalle[it.talle] || 0) + (Number(it.cantidad) || 1);
       });
@@ -1533,6 +1619,7 @@
   function renglonesDe(p) {
     const out = [];
     (p.items || []).forEach((it) => {
+      if (it.tipo === 'libre') { out.push({ cant: it.cantidad, det: textoLibre(it), imp: it.precio ? it.precio * it.cantidad : '' }); return; }
       if (it.tipo === 'dtf') {
         const uv = it.material === 'uv';
         if (it.modo === 'sueltas') (it.piezas || []).forEach((pz) => out.push({ cant: pz.cantidad || 1, det: `${uv ? 'Sticker DTF UV' : 'Estampa DTF'} ${num(pz.ancho, 1)} × ${num(pz.alto, 1)} cm${pz.nombre ? ` (${pz.nombre})` : ''}`, imp: pz.precio ? pz.precio * (pz.cantidad || 1) : '' }));
@@ -2679,6 +2766,7 @@
               <label class="field"><span class="field-label">Rentabilidad sobre el DTF (%)</span><input type="number" data-c="ganancia" min="0" max="2000" value="${cfg.ganancia}"></label>
               <label class="field"><span class="field-label">Fijo por estampa ($)</span><input type="number" data-c="fijo" min="0" step="100" value="${cfg.fijo}"></label>
               <label class="field"><span class="field-label">Armado del diseño ($)</span><input type="number" data-c="diseno" min="0" step="100" value="${cfg.diseno}"></label>
+              <label class="field"><span class="field-label">Estampado en prenda del cliente ($ c/u)</span><input type="number" data-c="servicio" min="0" step="100" value="${cfg.servicio}"></label>
               <label class="field"><span class="field-label">Redondear a ($)</span><select data-c="redondeo">${[1, 100, 500, 1000].map((r) => `<option value="${r}" ${r === cfg.redondeo ? 'selected' : ''}>${r === 1 ? 'Sin redondeo' : money(r)}</option>`).join('')}</select></label>
             </div>
             <p class="field-help">El fijo por estampa cubre el planchado y tu tiempo. La merma cubre los espacios entre estampas en el film.</p>
