@@ -762,7 +762,7 @@
         <label class="libre-det">Detalle<input type="text" data-k="detalle" maxlength="80" value="${esc(l.detalle || '')}" placeholder="${l.categoria === 'servicio' ? 'Ej.: buzos del cliente, logo en pecho' : 'Ej.: logo de la empresa'}"></label>
         ${l.categoria === 'uv' || l.categoria === 'dtf' ? `<label>Ancho<input type="number" data-k="ancho" min="0" step="0.5" value="${l.ancho || ''}" placeholder="cm"></label><label>Alto<input type="number" data-k="alto" min="0" step="0.5" value="${l.alto || ''}" placeholder="cm"></label>` : ''}
         <label>$ c/u<input type="number" data-k="precio" min="0" step="50" value="${l.precio || ''}"></label>
-        <b class="libre-sub">${money((Number(l.precio) || 0) * (Number(l.cantidad) || 0))}</b>
+        <b class="libre-sub">${money((Number(l.precio) || 0) * (Number(l.cantidad) || 0))}${Number(l.lista) > Number(l.precio) ? `<small>valor real ${money(l.lista)} c/u</small>` : ''}</b>
         <button type="button" class="icon-btn danger" aria-label="Quitar renglón">✕</button></div>`).join('');
       $$('.libre-row', box).forEach((r) => {
         const i = Number(r.dataset.i), l = libres[i];
@@ -771,7 +771,12 @@
           l[k] = ['categoria', 'detalle'].includes(k) ? inp.value : Math.max(0, Number(inp.value) || 0);
           if (k === 'cantidad') l.cantidad = Math.max(1, Math.round(l.cantidad));
           // Al cambiar qué es o su medida, se sugiere el precio (si no lo escribiste a mano)
-          if (['categoria', 'ancho', 'alto'].includes(k) && !l.precioManual) l.precio = precioLibre(l.categoria, l.ancho, l.alto) || l.precio;
+          if (['categoria', 'ancho', 'alto'].includes(k)) {
+            // El valor real (de lista) siempre sigue al cotizador; el precio acordado solo si no lo escribiste
+            const sug = precioLibre(l.categoria, l.ancho, l.alto);
+            l.lista = sug || (l.categoria === 'otro' ? 0 : l.lista);
+            if (!l.precioManual) l.precio = sug || l.precio;
+          }
           if (k === 'precio') l.precioManual = true;
           draw(); alCambiar();
         }));
@@ -785,7 +790,21 @@
   const limpiarLibres = (libres) => libres.filter((l) => l.cantidad > 0 && (l.detalle || l.precio || l.categoria !== 'otro')).map((l) => ({
     tipo: 'libre', categoria: l.categoria, cantidad: Math.max(1, Math.round(Number(l.cantidad) || 1)), detalle: String(l.detalle || '').trim(),
     ancho: Number(l.ancho) || 0, alto: Number(l.alto) || 0, precio: Math.round(Number(l.precio) || 0),
+    lista: Math.round(Math.max(Number(l.lista) || 0, Number(l.precio) || 0)),
   }));
+  // Valor real (de lista) de un renglón libre por unidad: lo guardado, o lo que diría hoy el cotizador
+  const listaLibre = (l) => Math.max(Number(l.lista) || precioLibre(l.categoria, l.ancho, l.alto) || 0, Number(l.precio) || 0);
+  const sumaListaLibres = (libres) => libres.reduce((a, l) => a + listaLibre(l) * (Number(l.cantidad) || 0), 0);
+  /* Descuento para mostrar al cliente: valor real vs. lo acordado, con un porcentaje redondo */
+  // Valor real de una lista de renglones: si alguno no tiene valor, no se puede calcular (0)
+  const realDe = (rs) => (rs.length && rs.every((l) => Number(l.lista) > 0 || Number(l.imp) > 0) ? rs.reduce((a, l) => a + (Number(l.lista) || Number(l.imp) || 0), 0) : 0);
+  function descuentoDe(real, total) {
+    const d = Math.round(real - total);
+    if (!(real > 0) || d <= 0) return null;
+    const pct = d / real * 100;
+    const redondo = pct < 10 ? Math.max(1, Math.round(pct)) : Math.round(pct / 5) * 5 || 5;
+    return { monto: d, pct: redondo };
+  }
 
   /* material: 'dtf' (estampas para planchar) o 'uv' (stickers DTF UV) */
   function pedidoDtfForm(material = 'dtf') {
@@ -1030,7 +1049,7 @@
     : `<label class="field"><span class="field-label">Estado</span><select id="pf-est-sel">${ESTADOS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>`}
         <label class="field full"><span class="field-label">${orig ? 'Agregar imágenes' : 'Imágenes del cliente'}</span><input type="file" id="pf-img" accept="image/*,.pdf" multiple></label>
         <label class="field full"><span class="field-label">Notas</span><textarea id="pf-notas" maxlength="1000">${esc(pref.notas || '')}</textarea></label>
-        <div class="field-help full pf-calc"><span id="pf-calc"></span> <button type="button" class="panel-btn" id="pf-recalc" hidden>↺ Usar el precio calculado</button></div>
+        <div class="field-help full pf-calc"><span id="pf-calc"></span> <button type="button" class="panel-btn" id="pf-recalc" hidden>↺ Usar el precio calculado</button><br><span id="pf-desc" class="pf-desc"></span></div>
         <p class="field-help full" id="pf-stock"></p>
       </form>
       <div class="row-actions"><button type="button" class="panel-btn" data-close>Cancelar</button><button type="button" class="download" id="pf-ok">${orig ? 'Guardar cambios' : 'Guardar pedido'}</button></div>`, (body) => {
@@ -1076,7 +1095,7 @@
          Se calcula solo hasta que escribís un total a mano; ahí se respeta el tuyo. */
       const totalInp = $('#pf-total', body);
       let manual = Number(pref.total) > 0;   // desde el cotizador o al editar ya viene un total
-      let calculado = 0;
+      let calculado = 0, valorReal = 0, unitRem = {};
       function recalc() {
         const m = modeloDe(mod.value);
         const conRem = $('#pf-con-rem', body).checked;
@@ -1090,6 +1109,8 @@
           ? (it.piezas || []).reduce((s, pz) => s + (Number(pz.precio) || 0) * (Number(pz.cantidad) || 1), 0)
           : (Number(it.precio_metro) || 0) * (Number(it.largo) || 0) / 100), 0);
         calculado = Math.round(partes.reduce((a, l) => a + l.unit * l.cant, 0) + otros + lienzos);
+        valorReal = Math.round(partes.reduce((a, l) => a + l.unit * l.cant, 0) + sumaListaLibres(libres) + lienzos);
+        unitRem = partes.length ? Object.fromEntries(partes.map((l) => [l.talle, l.unit])) : {};
         const unitarios = [...new Set(partes.map((l) => l.unit))];
         const txtRem = !partes.length ? '' : unitarios.length === 1
           ? `${prendas} ${prendas === 1 ? 'remera' : 'remeras'} × ${money(unitarios[0])} (remera ${money(precioTalle(m, partes[0].talle))}${r.estPorPrenda ? ` + estampas ${money(r.estPorPrenda)}` : ''})`
@@ -1097,17 +1118,23 @@
         $('#pf-calc', body).innerHTML = `Calculado: <b>${money(calculado)}</b>${txtRem || otros ? ' = ' : ''}${txtRem}${txtRem && otros ? ' + ' : ''}${otros ? `otros trabajos ${money(otros)}` : ''}${lienzos ? `${txtRem || otros ? ' + ' : ''}DTF/stickers ya cargados ${money(lienzos)}` : ''}`;
         if (!manual) totalInp.value = calculado;
         $('#pf-recalc', body).hidden = !manual || Number(totalInp.value) === calculado;
+        mostrarDesc();
       }
-      totalInp.addEventListener('input', () => { manual = totalInp.value !== '' && Number(totalInp.value) !== calculado; $('#pf-recalc', body).hidden = !manual; });
+      // Lo que va a ver el cliente en el recibo: valor real, descuento y total acordado
+      function mostrarDesc() {
+        const d = descuentoDe(valorReal, Number(totalInp.value) || 0);
+        $('#pf-desc', body).innerHTML = d ? `En el recibo el cliente ve: valor real <b>${money(valorReal)}</b> · descuento ≈ ${d.pct}% (−${money(d.monto)}) · total <b>${money(Number(totalInp.value) || 0)}</b>` : '';
+      }
+      totalInp.addEventListener('input', () => { manual = totalInp.value !== '' && Number(totalInp.value) !== calculado; $('#pf-recalc', body).hidden = !manual; mostrarDesc(); });
       $('#pf-recalc', body).addEventListener('click', () => { manual = false; recalc(); });
       mod.addEventListener('change', drawLin);
       $('#pf-lin-add', body).addEventListener('click', () => { const u = lineas[lineas.length - 1]; lineas.push({ color: u.color, talle: u.talle, cantidad: 1 }); drawLin(); });
       // Remeras nuestras: se pueden apagar para pedidos de solo trabajos (estampado, stickers…)
       $('#pf-con-rem', body).addEventListener('change', (e) => { $('#pf-rem', body).style.display = e.target.checked ? 'contents' : 'none'; recalc(); });
       // Otros trabajos
-      const libres = libresOrig.map((l) => ({ ...l, precioManual: true }));
+      const libres = libresOrig.map((l) => ({ ...l, lista: listaLibre(l), precioManual: true }));
       const drawLibres = editorLibres($('#pf-libres', body), libres, () => recalc());
-      $('#pf-libre-add', body).addEventListener('click', () => { libres.push({ categoria: 'servicio', cantidad: 1, detalle: '', ancho: 0, alto: 0, precio: precioLibre('servicio') }); drawLibres(); recalc(); });
+      $('#pf-libre-add', body).addEventListener('click', () => { libres.push({ categoria: 'servicio', cantidad: 1, detalle: '', ancho: 0, alto: 0, precio: precioLibre('servicio'), lista: precioLibre('servicio') }); drawLibres(); recalc(); });
       const estBox = $('#pf-est', body);
       const rows = est.map((e) => ({ ...e }));
       drawLin();
@@ -1139,7 +1166,7 @@
           // Remeras (si lleva) + lienzos de DTF que ya tenía + otros trabajos
           const conRem = $('#pf-con-rem', body).checked;
           const items = [
-            ...(conRem ? lineas.map((l) => ({ modelo_id: mod.value, color: l.color, talle: l.talle, cantidad: l.cantidad, estampas: rows.map((e) => ({ ...e })) })) : []),
+            ...(conRem ? lineas.map((l) => ({ modelo_id: mod.value, color: l.color, talle: l.talle, cantidad: l.cantidad, estampas: rows.map((e) => ({ ...e })), lista: Math.round(unitRem[l.talle] || 0) })) : []),
             ...lienzosOrig, ...limpiarLibres(libres),
           ];
           if (!items.length) { toast('El pedido no tiene nada: marcá remeras o agregá un trabajo.', true); btn.disabled = false; btn.textContent = orig ? 'Guardar cambios' : 'Guardar pedido'; return; }
@@ -1619,16 +1646,22 @@
   function renglonesDe(p) {
     const out = [];
     (p.items || []).forEach((it) => {
-      if (it.tipo === 'libre') { out.push({ cant: it.cantidad, det: textoLibre(it), imp: it.precio ? it.precio * it.cantidad : '' }); return; }
+      if (it.tipo === 'libre') { out.push({ cant: it.cantidad, det: textoLibre(it), imp: it.precio ? it.precio * it.cantidad : '', lista: listaLibre(it) * it.cantidad }); return; }
       if (it.tipo === 'dtf') {
         const uv = it.material === 'uv';
-        if (it.modo === 'sueltas') (it.piezas || []).forEach((pz) => out.push({ cant: pz.cantidad || 1, det: `${uv ? 'Sticker DTF UV' : 'Estampa DTF'} ${num(pz.ancho, 1)} × ${num(pz.alto, 1)} cm${pz.nombre ? ` (${pz.nombre})` : ''}`, imp: pz.precio ? pz.precio * (pz.cantidad || 1) : '' }));
-        else out.push({ cant: 1, det: `Lienzo de ${uv ? 'stickers UV' : 'estampas DTF'} ${num(it.ancho, 1)} × ${num(it.largo, 1)} cm (${(it.layout || []).length} ${uv ? 'stickers' : 'estampas'})`, imp: '' });
+        if (it.modo === 'sueltas') (it.piezas || []).forEach((pz) => out.push({ cant: pz.cantidad || 1, det: `${uv ? 'Sticker DTF UV' : 'Estampa DTF'} ${num(pz.ancho, 1)} × ${num(pz.alto, 1)} cm${pz.nombre ? ` (${pz.nombre})` : ''}`, imp: pz.precio ? pz.precio * (pz.cantidad || 1) : '', lista: (Number(pz.precio) || 0) * (pz.cantidad || 1) }));
+        else {
+          const v = Math.round((Number(it.precio_metro) || 0) * (Number(it.largo) || 0) / 100);
+          out.push({ cant: 1, det: `Lienzo de ${uv ? 'stickers UV' : 'estampas DTF'} ${num(it.ancho, 1)} × ${num(it.largo, 1)} cm (${(it.layout || []).length} ${uv ? 'stickers' : 'estampas'})`, imp: v || '', lista: v });
+        }
         return;
       }
       const m = modeloDe(it.modelo_id);
       const zonas = (it.estampas || []).map((e) => `${e.zona.toLowerCase()} ${num(e.ancho, 0)}×${num(e.alto, 0)} cm`).join(', ');
-      out.push({ cant: Number(it.cantidad) || 1, det: `${m ? m.nombre : 'Remera'} ${it.color} talle ${it.talle}${zonas ? ` estampada (${zonas})` : ''}`, imp: '' });
+      // Valor real de la remera: el guardado al cargar el pedido, o el del cotizador de hoy
+      let unit = Number(it.lista) || 0;
+      if (!unit && m) { try { unit = precioTalle(m, it.talle) + calcular(cotizador(), { modelo_id: m.id, prendas: 1, base: 0, diseno: false, estampas: it.estampas || [] }).estPorPrenda; } catch (e) { unit = 0; } }
+      out.push({ cant: Number(it.cantidad) || 1, det: `${m ? m.nombre : 'Remera'} ${it.color} talle ${it.talle}${zonas ? ` estampada (${zonas})` : ''}`, imp: '', lista: Math.round(unit * (Number(it.cantidad) || 1)) });
     });
     return out;
   }
@@ -1673,7 +1706,10 @@
     // Detalle
     y += 11;
     items.push({ t: 'caja', x: x0, y: y - 5, w: x1 - x0, h: 7.4, color: AZUL });
-    T('Cant.', x0 + 3, y, 9, true, BLANCO); T('En concepto de', x0 + 19, y, 9, true, BLANCO); derecha('Importe', x1 - 3, y, 9, true, BLANCO);
+    // Con descuento: cada renglón a su valor real, y abajo el descuento con un porcentaje redondo
+    const real = r.conDescuento === false ? 0 : realDe(r.renglones);
+    const desc = real ? descuentoDe(real, r.total) : null;
+    T('Cant.', x0 + 3, y, 9, true, BLANCO); T('En concepto de', x0 + 19, y, 9, true, BLANCO); derecha(desc ? 'Valor' : 'Importe', x1 - 3, y, 9, true, BLANCO);
     y += 8;
     r.renglones.forEach((l, i) => {
       let det = String(l.det);
@@ -1681,14 +1717,19 @@
       if (anchoTexto(det, 10, false) > max) { while (anchoTexto(det + '…', 10, false) > max) det = det.slice(0, -1); det += '…'; }
       if (i % 2) items.push({ t: 'caja', x: x0, y: y - 4.8, w: x1 - x0, h: 6.6, color: [0.965, 0.973, 0.988] });
       T(String(l.cant), x0 + 3, y, 10); T(det, x0 + 19, y, 10);
-      if (Number(l.imp) > 0) derecha(money(l.imp), x1 - 3, y, 10);
+      const val = desc ? (Number(l.lista) || Number(l.imp)) : Number(l.imp);
+      if (val > 0) derecha(money(val), x1 - 3, y, 10);
       y += 6.6;
     });
     linea(y - 3.6, 0.8, 0.3);
     // Totales
     y += 4;
     const fila = (lbl, val, bold = false, ptz = 10, color = null) => { derecha(lbl, x1 - 44, y, ptz, bold, color); derecha(val, x1 - 3, y, ptz, bold, color); y += 6.5; };
-    fila('Total del trabajo', money(r.total));
+    if (desc) {
+      fila('Valor real', money(real));
+      fila(`Descuento aprox. ${desc.pct}%`, `- ${money(desc.monto)}`, true, 10, [0.12, 0.48, 0.24]);
+    }
+    fila(desc ? 'Total con descuento' : 'Total del trabajo', money(r.total), !!desc);
     if (r.anterior > 0) fila('Pagado antes', money(r.anterior));
     fila('Recibido en este recibo', money(r.monto), true, 11, AZUL);
     fila(r.saldo > 0 ? 'Saldo pendiente' : 'Saldo', r.saldo > 0 ? money(r.saldo) : 'Pagado', true, 10, r.saldo > 0 ? [0.7, 0.15, 0.12] : [0.12, 0.48, 0.24]);
@@ -1725,6 +1766,7 @@
         <div class="field full"><span class="field-label">En concepto de</span><div id="rf-lin"></div><button type="button" class="panel-btn" id="rf-add">＋ Agregar renglón</button></div>
         <label class="field"><span class="field-label">Total del trabajo ($)</span><input type="number" id="rf-total" min="0" step="1" value="${p ? Math.round(p.total) : ''}"></label>
         <label class="field"><span class="field-label">Monto que recibís ahora ($)</span><input type="number" id="rf-monto" min="1" step="1" value="${montoSug || ''}" required></label>
+        <label class="field"><span class="field-label">Mostrar descuento al cliente</span><select id="rf-desc"><option value="1">Sí: valor real, descuento ≈ % y total</option><option value="0">No: solo el total</option></select></label>
         <label class="field"><span class="field-label">Forma de pago</span><select id="rf-forma"><option>Efectivo</option><option>Transferencia</option><option>Mercado Pago</option><option>Otro</option></select></label>
         <label class="field"><span class="field-label">Nota (opcional)</span><input type="text" id="rf-nota" maxlength="120" placeholder="Ej.: seña del pedido"></label>
         <p class="field-help full" id="rf-res"></p>
@@ -1735,6 +1777,7 @@
         lin.innerHTML = renglones.map((l, i) => `<div class="stamp-row rf-row" data-i="${i}">
           <label>Cant.<input type="number" data-k="cant" min="1" value="${l.cant}"></label>
           <label>Detalle<input type="text" data-k="det" maxlength="90" value="${esc(l.det)}" placeholder="Ej.: 10 stickers DTF 8×8 cm"></label>
+          <label>Valor real ($)<input type="number" data-k="lista" min="0" value="${l.lista || ''}" placeholder="opcional"></label>
           <label>Importe ($, opcional)<input type="number" data-k="imp" min="0" value="${l.imp}"></label>
           <button type="button" class="icon-btn danger" aria-label="Quitar renglón">✕</button></div>`).join('');
         $$('.rf-row', lin).forEach((r) => {
@@ -1753,16 +1796,18 @@
         if (suma && !p && !$('#rf-total', body).dataset.tocado) $('#rf-total', body).value = suma;
         const tot = totalCalc(), m = Number($('#rf-monto', body).value) || 0;
         const saldo = Math.max(0, tot - anteriores - m);
-        $('#rf-res', body).innerHTML = m ? `Recibo por <b>${money(m)}</b> (${enLetras(m)} pesos)${anteriores ? ` · ya tenía recibos por ${money(anteriores)}` : ''} · ${saldo ? `queda un saldo de <b>${money(saldo)}</b>` : '<b>queda todo pagado</b>'}.` : '';
+        const d = $('#rf-desc', body).value === '1' ? descuentoDe(realDe(renglones), tot) : null;
+        $('#rf-res', body).innerHTML = (d ? `El recibo muestra: valor real <b>${money(realDe(renglones))}</b> · descuento ≈ ${d.pct}% (−${money(d.monto)}) · total <b>${money(tot)}</b>.<br>` : '') + (m ? `Recibo por <b>${money(m)}</b> (${enLetras(m)} pesos)${anteriores ? ` · ya tenía recibos por ${money(anteriores)}` : ''} · ${saldo ? `queda un saldo de <b>${money(saldo)}</b>` : '<b>queda todo pagado</b>'}.` : '');
       }
+      $('#rf-desc', body).addEventListener('change', resumen);
       $('#rf-total', body).addEventListener('input', (e) => { e.target.dataset.tocado = '1'; resumen(); });
       $('#rf-monto', body).addEventListener('input', resumen);
-      $('#rf-add', body).addEventListener('click', () => { renglones.push({ cant: 1, det: '', imp: '' }); draw(); });
+      $('#rf-add', body).addEventListener('click', () => { renglones.push({ cant: 1, det: '', imp: '', lista: '' }); draw(); });
       draw();
       $('#rf-ok', body).addEventListener('click', async () => {
         const cliente = $('#rf-cli', body).value.trim();
         const monto = Math.round(Number($('#rf-monto', body).value) || 0);
-        const lineas = renglones.filter((l) => String(l.det).trim()).map((l) => ({ cant: Math.max(1, Math.round(Number(l.cant) || 1)), det: String(l.det).trim(), imp: Number(l.imp) || 0 }));
+        const lineas = renglones.filter((l) => String(l.det).trim()).map((l) => ({ cant: Math.max(1, Math.round(Number(l.cant) || 1)), det: String(l.det).trim(), imp: Number(l.imp) || 0, lista: Math.round(Number(l.lista) || 0) }));
         if (!cliente) { toast('Escribí a quién le hacés el recibo.', true); return; }
         if (!lineas.length) { toast('Agregá al menos un renglón con el detalle.', true); return; }
         if (monto <= 0) { toast('Escribí el monto que recibís.', true); return; }
@@ -1770,7 +1815,7 @@
         const cfg = recibosCfg();
         const r = {
           numero: (cfg.ultimo || 0) + 1, fecha: new Date(`${$('#rf-fecha', body).value || hoy}T12:00:00`).toISOString(),
-          cliente, renglones: lineas, total, anterior: anteriores, monto, saldo: Math.max(0, total - anteriores - monto),
+          cliente, renglones: lineas, total, anterior: anteriores, conDescuento: $('#rf-desc', body).value === '1', monto, saldo: Math.max(0, total - anteriores - monto),
           forma: $('#rf-forma', body).value, nota: $('#rf-nota', body).value.trim(),
           pedido: p ? p.id : null, pedidoNumero: p ? p.numero : null, telefono: $('#rf-tel', body).value.trim(),
         };

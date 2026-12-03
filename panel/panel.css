@@ -374,3 +374,7 @@ html, body { overflow-x: clip; }
 .libre-row .libre-det { flex: 1 1 160px; }
 .libre-row .libre-det input { width: 100%; }
 .libre-sub { align-self: center; min-width: 70px; text-align: right; color: var(--navy); }
+
+/* Valor real y descuento que verá el cliente */
+.libre-sub small { display: block; font-weight: 500; font-size: 11px; color: var(--muted, #6b7487); }
+.pf-desc { display: inline-block; margin-top: 4px; color: #1f7a3d; }
