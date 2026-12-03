@@ -1730,9 +1730,11 @@
       fila(`Descuento aprox. ${desc.pct}%`, `- ${money(desc.monto)}`, true, 10, [0.12, 0.48, 0.24]);
     }
     fila(desc ? 'Total con descuento' : 'Total del trabajo', money(r.total), !!desc);
-    if (r.anterior > 0) fila('Pagado antes', money(r.anterior));
+    const antes = pagadoAntes(r.anterior, r.total, r.monto);
+    const saldo = Math.max(0, (Number(r.total) || 0) - antes - (Number(r.monto) || 0));
+    if (antes > 0) fila('Pagado antes', money(antes));
     fila('Recibido en este recibo', money(r.monto), true, 11, AZUL);
-    fila(r.saldo > 0 ? 'Saldo pendiente' : 'Saldo', r.saldo > 0 ? money(r.saldo) : 'Pagado', true, 10, r.saldo > 0 ? [0.7, 0.15, 0.12] : [0.12, 0.48, 0.24]);
+    fila(saldo > 0 ? 'Saldo pendiente' : 'Saldo', saldo > 0 ? money(saldo) : 'Pagado', true, 10, saldo > 0 ? [0.7, 0.15, 0.12] : [0.12, 0.48, 0.24]);
     if (r.nota) { y += 2; T(`Nota: ${r.nota}`, x0, y, 9, false, GRIS); y += 6; }
     // Firma
     y = Math.max(y + 14, 150);
@@ -1795,9 +1797,10 @@
         const suma = renglones.reduce((a, l) => a + (Number(l.imp) || 0), 0);
         if (suma && !p && !$('#rf-total', body).dataset.tocado) $('#rf-total', body).value = suma;
         const tot = totalCalc(), m = Number($('#rf-monto', body).value) || 0;
-        const saldo = Math.max(0, tot - anteriores - m);
+        const antes = pagadoAntes(anteriores, tot, m);
+        const saldo = Math.max(0, tot - antes - m);
         const d = $('#rf-desc', body).value === '1' ? descuentoDe(realDe(renglones), tot) : null;
-        $('#rf-res', body).innerHTML = (d ? `El recibo muestra: valor real <b>${money(realDe(renglones))}</b> · descuento ≈ ${d.pct}% (−${money(d.monto)}) · total <b>${money(tot)}</b>.<br>` : '') + (m ? `Recibo por <b>${money(m)}</b> (${enLetras(m)} pesos)${anteriores ? ` · ya tenía recibos por ${money(anteriores)}` : ''} · ${saldo ? `queda un saldo de <b>${money(saldo)}</b>` : '<b>queda todo pagado</b>'}.` : '');
+        $('#rf-res', body).innerHTML = (d ? `El recibo muestra: valor real <b>${money(realDe(renglones))}</b> · descuento ≈ ${d.pct}% (−${money(d.monto)}) · total <b>${money(tot)}</b>.<br>` : '') + (m ? `Recibo por <b>${money(m)}</b> (${enLetras(m)} pesos)${antes ? ` · pagado antes ${money(antes)}` : ''} · ${saldo ? `queda un saldo de <b>${money(saldo)}</b>` : '<b>queda todo pagado</b>'}.${anteriores > antes ? `<br>⚠ Este pedido ya tiene recibos por ${money(anteriores)}. Si es para volver a mandar uno, usá <b>🧾 Recibos → Ver</b> en lugar de emitir otro.` : ''}` : '');
       }
       $('#rf-desc', body).addEventListener('change', resumen);
       $('#rf-total', body).addEventListener('input', (e) => { e.target.dataset.tocado = '1'; resumen(); });
@@ -1815,7 +1818,7 @@
         const cfg = recibosCfg();
         const r = {
           numero: (cfg.ultimo || 0) + 1, fecha: new Date(`${$('#rf-fecha', body).value || hoy}T12:00:00`).toISOString(),
-          cliente, renglones: lineas, total, anterior: anteriores, conDescuento: $('#rf-desc', body).value === '1', monto, saldo: Math.max(0, total - anteriores - monto),
+          cliente, renglones: lineas, total, anterior: pagadoAntes(anteriores, total, monto), conDescuento: $('#rf-desc', body).value === '1', monto, saldo: Math.max(0, total - pagadoAntes(anteriores, total, monto) - monto),
           forma: $('#rf-forma', body).value, nota: $('#rf-nota', body).value.trim(),
           pedido: p ? p.id : null, pedidoNumero: p ? p.numero : null, telefono: $('#rf-tel', body).value.trim(),
         };
@@ -1857,15 +1860,34 @@
     });
   }
   /* Lista de recibos emitidos (para volver a bajarlos) */
+  // "Pagado antes" nunca puede superar lo que falta del total (p. ej. si se emitió el mismo recibo varias veces)
+  const pagadoAntes = (anteriores, total, monto) => Math.min(Math.max(0, Number(anteriores) || 0), Math.max(0, (Number(total) || 0) - (Number(monto) || 0)));
   function listaRecibos() {
     const lista = recibosCfg().lista || [];
     openModal('Recibos emitidos', lista.length ? `
       <div class="table-wrap"><table class="tbl"><thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th class="num">Monto</th><th></th></tr></thead><tbody>
-      ${lista.slice(0, 200).map((r, i) => `<tr><td>${String(r.numero).padStart(4, '0')}</td><td>${fmtDate(r.fecha)}</td><td>${esc(r.cliente)}${r.pedidoNumero ? ` <small class="field-help">· pedido #${r.pedidoNumero}</small>` : ''}</td><td class="num">${money(r.monto)}</td><td><button type="button" class="panel-btn" data-r="${i}">Ver</button></td></tr>`).join('')}
+      ${lista.slice(0, 200).map((r, i) => `<tr><td>${String(r.numero).padStart(4, '0')}</td><td>${fmtDate(r.fecha)}</td><td>${esc(r.cliente)}${r.pedidoNumero ? ` <small class="field-help">· pedido #${r.pedidoNumero}</small>` : ''}</td><td class="num">${money(r.monto)}</td><td class="rl-acc"><button type="button" class="panel-btn" data-r="${i}">Ver</button> <button type="button" class="icon-btn danger" data-anular="${i}" aria-label="Anular recibo ${String(r.numero).padStart(4, '0')}" title="Anular (borrar) este recibo">✕</button></td></tr>`).join('')}
       </tbody></table></div>
       <div class="row-actions"><button type="button" class="panel-btn" data-close>Cerrar</button><button type="button" class="download" id="rl-nuevo">＋ Recibo suelto</button></div>` : `<p class="empty">Todavía no emitiste recibos.</p>
       <div class="row-actions"><button type="button" class="panel-btn" data-close>Cerrar</button><button type="button" class="download" id="rl-nuevo">＋ Recibo suelto</button></div>`, (body) => {
       $$('[data-r]', body).forEach((b) => b.addEventListener('click', () => entregarRecibo(lista[Number(b.dataset.r)])));
+      // Anular: lo saca de la lista y deja de contar como pago anterior del pedido (no toca los pagos cargados)
+      $$('[data-anular]', body).forEach((b) => b.addEventListener('click', async () => {
+        const r = lista[Number(b.dataset.anular)];
+        if (!confirm(`¿Anular el recibo N° ${String(r.numero).padStart(4, '0')} de ${r.cliente} por ${money(r.monto)}?\nLos pagos cargados en el pedido no cambian.`)) return;
+        try {
+          const cfg = recibosCfg();
+          await Store.setConfig('recibos', { ...cfg, lista: (cfg.lista || []).filter((x) => !(x.numero === r.numero && x.fecha === r.fecha)) });
+          const p = r.pedido && Store.data.pedidos.find((x) => x.id === r.pedido);
+          if (p) {
+            let quitado = false;
+            const historial = (p.historial || []).filter((h) => { if (!quitado && h.tipo === 'recibo' && h.numero === r.numero) { quitado = true; return false; } return true; });
+            await Store.save('pedidos', { ...p, historial });
+          }
+          toast(`Recibo N° ${String(r.numero).padStart(4, '0')} anulado.`);
+          listaRecibos();
+        } catch (err) { toast('No se pudo anular: ' + (err.message || err), true); }
+      }));
       $('#rl-nuevo', body).addEventListener('click', () => reciboForm());
     });
   }
