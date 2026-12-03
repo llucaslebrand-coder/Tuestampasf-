@@ -821,7 +821,7 @@
       return Math.ceil((w * h * costoCm2 * (1 + cfg.ganancia / 100) + (Number(kk('Fijo')) || 0)) / r) * r;
     };
     let modo = kk('Modo') === 'sueltas' ? 'sueltas' : 'metro';
-    const piezas = [];   // { file, url, ratio, w, cant }
+    const piezas = [];   // { file, url, ratio, w, cant } · sin diseño: { sim: true, ratio, w, cant }
     const altoDe = (p) => Math.round(p.w * p.ratio * 10) / 10;
     /* Acomoda los diseños en estantes (igual que la tienda), probando girarlos */
     function acomodar(girar) {
@@ -859,7 +859,7 @@
     }
 
     openModal('Nuevo pedido', `
-      <div class="seg" style="margin-bottom:12px"><button type="button" data-tipo="remeras">Remeras con estampa</button><button type="button" ${UV ? 'data-tipo="dtf"' : 'class="on"'}>Solo DTF</button><button type="button" ${UV ? 'class="on"' : 'data-tipo="uv"'}>Stickers UV</button></div>
+      <div class="seg" style="margin-bottom:12px"><button type="button" data-tipo="remeras">Remeras y trabajos</button><button type="button" ${UV ? 'data-tipo="dtf"' : 'class="on"'}>DTF con diseños</button><button type="button" ${UV ? 'class="on"' : 'data-tipo="uv"'}>Stickers UV con diseños</button></div>
       <form id="pdf-f" class="form-grid">
         <label class="field"><span class="field-label">Cliente</span><input type="text" id="pdf-cli" required maxlength="80"></label>
         <label class="field"><span class="field-label">WhatsApp</span><input type="tel" id="pdf-tel" maxlength="30"></label>
@@ -869,8 +869,11 @@
         <label class="field"><span class="field-label">Estado</span><select id="pdf-est">${ESTADOS.filter(([k]) => k !== 'cancelado').map(([k, l]) => `<option value="${k}" ${k === 'nuevo' ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <div class="field full"><span class="field-label">Diseños (PNG con fondo transparente)</span>
           <input type="file" id="pdf-files" accept="image/png,image/jpeg,image/webp" multiple>
-          <ul class="dtfm-list" id="pdf-list"></ul></div>
+          <ul class="dtfm-list" id="pdf-list"></ul>
+          <button type="button" class="panel-btn" id="pdf-sim">＋ ${UV ? 'Sticker' : 'Estampa'} sin diseño (solo la medida)</button>
+          <small class="field-help">Para cotizar o cargar el pedido antes de tener la imagen. Cada renglón es una medida: si el mismo diseño va en dos tamaños, tocá «⧉ Otra medida».</small></div>
         <div class="field full"><canvas id="pdf-cv" class="dtfm-cv" width="590" height="200" hidden></canvas><p class="field-help" id="pdf-calc"></p></div>
+        <div class="field full"><span class="field-label">Otros trabajos en el mismo pedido (estampado en prenda del cliente, ${UV ? 'DTF' : 'stickers UV'}, otro…)</span><div id="pdf-libres"></div><button type="button" class="panel-btn" id="pdf-libre-add">＋ Agregar trabajo</button></div>
         <label class="field"><span class="field-label">Total ($) · se calcula solo, podés cambiarlo</span><input type="number" id="pdf-total" min="0" step="1" value="0"></label>
         <label class="field"><span class="field-label">Notas</span><input type="text" id="pdf-notas" maxlength="300"></label>
         <div class="field-help full"><button type="button" class="panel-btn" id="pdf-recalc" hidden>↺ Usar el precio calculado</button></div>
@@ -881,6 +884,9 @@
       if (otro) otro.addEventListener('click', () => { closeModal(); pedidoDtfForm(otro.dataset.tipo); });
       const totalInp = $('#pdf-total', body);
       let manual = false, calc = { total: 0, uds: [], largo: 0, usado: 0 };
+      const libres = [];
+      const drawLibres = editorLibres($('#pdf-libres', body), libres, () => recalc());
+      $('#pdf-libre-add', body).addEventListener('click', () => { const cat = 'servicio'; libres.push({ categoria: cat, cantidad: 1, detalle: '', ancho: 0, alto: 0, precio: precioLibre(cat), lista: precioLibre(cat) }); drawLibres(); recalc(); });
       const dibujar = () => {
         const cv = $('#pdf-cv', body);
         cv.hidden = !piezas.length;
@@ -905,32 +911,45 @@
           ? (modo === 'metro'
             ? `Lienzo de <b>${ANCHO} × ${num(calc.largo, 0)} cm</b> (ocupan ${num(calc.usado, 1)} cm) · ${calc.uds.length} copias → <b>${money(calc.total)}</b>`
             : `${calc.uds.length} ${UV ? 'stickers' : 'estampas sueltas'} → <b>${money(calc.total)}</b>${Number(kk('Minimo')) && calc.total === Number(kk('Minimo')) ? ' (pedido mínimo)' : ''}`)
-          : 'Subí los diseños para calcular el precio.';
+          : (libres.length ? '' : 'Subí los diseños, agregá uno sin diseño con su medida, o sumá otros trabajos.');
+        // Total = diseños + otros trabajos
+        const otros = sumaLibres(libres);
+        calc.total = Math.round((piezas.length ? calc.total : 0) + otros);
+        if (otros) $('#pdf-calc', body).innerHTML += `${piezas.length ? ' + ' : ''}otros trabajos ${money(otros)} = <b>${money(calc.total)}</b>`;
         if (!manual) totalInp.value = calc.total;
         $('#pdf-recalc', body).hidden = !manual || Number(totalInp.value) === calc.total;
         dibujar();
       };
       const lista = () => {
-        $('#pdf-list', body).innerHTML = piezas.map((p, i) => `<li data-i="${i}"><img src="${p.url}" alt="">
-          <span class="dtfm-name">${esc(p.file.name)}</span>
+        $('#pdf-list', body).innerHTML = piezas.map((p, i) => `<li data-i="${i}">${p.sim ? '<span class="dtfm-sim" aria-hidden="true">?</span>' : `<img src="${p.url}" alt="">`}
+          ${p.sim ? `<input type="text" class="dtfm-name" data-k="nombre" maxlength="60" value="${esc(p.nombre || '')}" placeholder="Sin diseño · ej.: logo club">` : `<span class="dtfm-name">${esc(p.file.name)}</span>`}
           <label>Ancho <input type="number" data-k="w" min="1" max="${ANCHO}" step="0.5" value="${p.w}"> cm</label>
           <label>Alto <input type="number" data-k="h" min="0.5" max="500" step="0.5" value="${num(altoDe(p), 1).replace(',', '.')}"> cm</label>
           <label>× <input type="number" data-k="cant" min="1" max="500" value="${p.cant}"></label>
           ${modo === 'sueltas' ? `<b>${money(precioSuelta(p.w, altoDe(p)))} c/u</b>` : ''}
-          <button type="button" class="panel-btn" data-fondo>✨ Quitar fondo</button>
+          ${p.sim ? '' : '<button type="button" class="panel-btn" data-fondo>✨ Quitar fondo</button>'}
+          <button type="button" class="panel-btn" data-dup title="El mismo diseño en otra medida">⧉ Otra medida</button>
           <button type="button" class="icon-btn danger" data-quitar aria-label="Quitar diseño">✕</button></li>`).join('');
         $$('#pdf-list li', body).forEach((li) => {
           const p = piezas[Number(li.dataset.i)];
           $$('input', li).forEach((inp) => inp.addEventListener('change', () => {
             // Ancho o alto: el otro se calcula solo para no deformar el diseño
-            if (inp.dataset.k === 'w') p.w = clamp(Math.round((Number(inp.value) || 1) * 10) / 10, 0.5, ANCHO);
+            if (inp.dataset.k === 'nombre') { p.nombre = inp.value.trim(); return; }
+            // Sin diseño: ancho y alto libres (cambia la forma); con diseño: se mantiene la proporción
+            if (p.sim && inp.dataset.k === 'w') { const h = altoDe(p); p.w = clamp(Math.round((Number(inp.value) || 1) * 10) / 10, 0.5, ANCHO); p.ratio = h / p.w; }
+            else if (p.sim && inp.dataset.k === 'h') p.ratio = clamp(Math.round((Number(inp.value) || 1) * 10) / 10, 0.5, 500) / p.w;
+            else if (inp.dataset.k === 'w') p.w = clamp(Math.round((Number(inp.value) || 1) * 10) / 10, 0.5, ANCHO);
             else if (inp.dataset.k === 'h') p.w = clamp(Math.round((Number(inp.value) || 1) / p.ratio * 10) / 10, 0.5, ANCHO);
             else p.cant = clamp(Math.round(Number(inp.value) || 1), 1, 500);
             lista(); recalc();
           }));
-          li.querySelector('[data-quitar]').addEventListener('click', () => { URL.revokeObjectURL(p.url); piezas.splice(Number(li.dataset.i), 1); lista(); recalc(); });
+          li.querySelector('[data-quitar]').addEventListener('click', () => { if (p.url && !piezas.some((x) => x !== p && x.url === p.url)) URL.revokeObjectURL(p.url); piezas.splice(Number(li.dataset.i), 1); lista(); recalc(); });
+          // El mismo diseño en otra medida: un renglón nuevo con la misma imagen
+          li.querySelector('[data-dup]').addEventListener('click', () => { piezas.splice(Number(li.dataset.i) + 1, 0, { ...p, cant: 1 }); lista(); recalc(); });
+          const fb = li.querySelector('[data-fondo]');
+          if (fb) 
           // Quitar el fondo del diseño (misma herramienta que la página de DTF)
-          li.querySelector('[data-fondo]').addEventListener('click', async () => {
+fb.addEventListener('click', async () => {
             try { await loadScript('../tienda/quitar-fondo.js'); } catch (e) { toast('No se pudo abrir la herramienta.', true); return; }
             // Siempre sobre la imagen original, siguiendo donde quedó la última edición
             if (!p.orig) p.orig = { img: p.img, file: p.file };
@@ -970,6 +989,7 @@
         e.target.value = '';
         lista(); recalc();
       });
+      $('#pdf-sim', body).addEventListener('click', () => { piezas.push({ sim: true, nombre: '', ratio: 1, w: Math.min(UV ? 5 : 10, ANCHO - 1), cant: 10 }); lista(); recalc(); });
       $('#pdf-modo', body).addEventListener('change', (e) => { modo = e.target.value; lista(); recalc(); });
       totalInp.addEventListener('input', () => { manual = totalInp.value !== '' && Number(totalInp.value) !== calc.total; $('#pdf-recalc', body).hidden = !manual; });
       $('#pdf-recalc', body).addEventListener('click', () => { manual = false; recalc(); });
@@ -977,31 +997,34 @@
       $('#pdf-ok', body).addEventListener('click', async () => {
         const cliente = $('#pdf-cli', body).value.trim();
         if (!cliente) { $('#pdf-cli', body).focus(); toast('Escribí el nombre del cliente.', true); return; }
-        if (!piezas.length) { toast('Subí al menos un diseño.', true); return; }
+        if (!piezas.length && !limpiarLibres(libres).length) { toast('Subí un diseño, agregá uno sin diseño con su medida o sumá un trabajo.', true); return; }
         const btn = $('#pdf-ok', body);
         btn.disabled = true; btn.textContent = 'Guardando…';
         try {
           // Nombres únicos para que cada diseño se encuentre al armar el lienzo
-          const imgs = [];
+          // (el mismo diseño en varias medidas se sube una sola vez)
+          const imgs = [], subida = new Map();
           for (let i = 0; i < piezas.length; i++) {
             const f = piezas[i].file;
-            imgs.push(await Store.putImage(new File([f], `${i + 1}-${f.name}`, { type: f.type })));
+            if (!f) { imgs.push(null); continue; }
+            if (!subida.has(f)) subida.set(f, await Store.putImage(new File([f], `${subida.size + 1}-${f.name}`, { type: f.type })));
+            imgs.push(subida.get(f));
           }
           const item = {
             tipo: 'dtf', ...(UV ? { material: 'uv' } : {}), modo, ancho: ANCHO, largo: calc.largo, usado: Math.round(calc.usado * 10) / 10,
             precio_metro: modo === 'metro' ? PRECIO_METRO : null,
-            piezas: piezas.map((p, i) => ({ archivo: imgs[i].name, nombre: p.file.name, ancho: p.w, alto: altoDe(p), cantidad: p.cant, precio: modo === 'sueltas' ? precioSuelta(p.w, altoDe(p)) : null })),
+            piezas: piezas.map((p, i) => ({ archivo: imgs[i] ? imgs[i].name : null, nombre: p.sim ? `Sin diseño${p.nombre ? `: ${p.nombre}` : ''}` : p.file.name, ...(p.sim ? { sinDiseno: true } : {}), ancho: p.w, alto: altoDe(p), cantidad: p.cant, precio: modo === 'sueltas' ? precioSuelta(p.w, altoDe(p)) : null })),
             layout: calc.uds.map((u) => ({ f: u.f, x: Math.round(u.x * 10) / 10, y: Math.round(u.y * 10) / 10, w: u.w0, rot: u.rot })),
           };
           const numero = Store.mode === 'local' ? Store.data.pedidos.reduce((a, p) => Math.max(a, p.numero || 0), 0) + 1 : undefined;
           const p = {
             id: uid(), fecha: new Date().toISOString(), origen: 'panel', cliente, telefono: $('#pdf-tel', body).value.trim(),
-            items: [item], total: Number(totalInp.value) || 0, estado: $('#pdf-est', body).value,
-            imagenes: imgs, notas: $('#pdf-notas', body).value.trim(), stock_descontado: false,
+            items: [...(piezas.length ? [item] : []), ...limpiarLibres(libres)], total: Number(totalInp.value) || 0, estado: $('#pdf-est', body).value,
+            imagenes: [...subida.values()], notas: $('#pdf-notas', body).value.trim(), stock_descontado: false,
           };
           if (numero) p.numero = numero;
           await Store.save('pedidos', p);
-          piezas.forEach((x) => URL.revokeObjectURL(x.url));
+          piezas.forEach((x) => x.url && URL.revokeObjectURL(x.url));
           closeModal();
           toast(UV ? 'Pedido de stickers guardado.' : 'Pedido de DTF guardado.');
           refresh();
@@ -3176,6 +3199,8 @@
     if (!it) return;
     toast('Preparando el lienzo…');
     const files = [];
+    const sinDis = it.piezas.filter((pz) => !pz.archivo).reduce((a, pz) => a + (pz.cantidad || 1), 0);
+    if (sinDis) { toast(`Hay ${sinDis} ${it.material === 'uv' ? 'stickers' : 'estampas'} sin diseño todavía: cuando tengas la imagen, cargá el pedido de nuevo con el diseño.`, true); return; }
     for (const pz of it.piezas) {
       const im = (p.imagenes || []).find((x) => x.name === pz.archivo);
       const blob = im ? await Store.imageBlob(im.ref).catch(() => null) : null;

@@ -378,3 +378,6 @@ html, body { overflow-x: clip; }
 /* Valor real y descuento que verá el cliente */
 .libre-sub small { display: block; font-weight: 500; font-size: 11px; color: var(--muted, #6b7487); }
 .pf-desc { display: inline-block; margin-top: 4px; color: #1f7a3d; }
+/* Sticker o estampa sin diseño todavía (solo la medida) */
+.dtfm-sim { display: grid; place-items: center; width: 48px; height: 48px; border: 2px dashed #9fb3d9; border-radius: 8px; background: #f2f6fd; color: #5a6f9a; font: 800 20px var(--font); }
+input.dtfm-name { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-weight: 600; }
