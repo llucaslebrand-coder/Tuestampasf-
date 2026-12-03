@@ -90,14 +90,14 @@
     metro: 14000, ancho: 60, merma: 15, ganancia: 100, fijo: 1500, redondeo: 500,
     dtfModo: 'metro', dtfAncho: 59, dtfMin: 100, dtfPaso: 50, dtfMetro: 0, dtfFijo: 500, dtfMinimo: 0,
     // Stickers DTF UV (Panel → Cotizador → «Stickers UV a la venta»)
-    uvModo: 'sueltas', uvCosto: 25000, uvRollo: 30, uvAncho: 28, uvMin: 50, uvPaso: 25, uvMetro: 0, uvFijo: 300, uvMinimo: 0,
+    uvModo: 'sueltas', uvCosto: 12000, uvRollo: 27, uvAncho: 26, uvMin: 50, uvPaso: 25, uvMetro: 0, uvFijo: 300, uvMinimo: 0,
   };
   /* Esta misma página vende dos cosas: estampas DTF para planchar (dtf.html)
      y stickers DTF UV (stickers.html, con <body data-producto="uv">). */
   const UV = document.body.dataset.producto === 'uv';
   const k = (nombre) => (UV ? 'uv' : 'dtf') + nombre;   // clave de la configuración según el producto
-  const COSTO_METRO = () => (UV ? Number(cot.uvCosto) || 25000 : Number(cot.metro) || 14000);
-  const ANCHO_ROLLO = () => (UV ? Number(cot.uvRollo) || 30 : Number(cot.ancho) || 60);
+  const COSTO_METRO = () => (UV ? Number(cot.uvCosto) || 12000 : Number(cot.metro) || 14000);
+  const ANCHO_ROLLO = () => (UV ? Number(cot.uvRollo) || 27 : Number(cot.ancho) || 60);
   let cot = { ...COTIZADOR_INICIAL };
   let negocio = {};
   let sb = null;
@@ -124,7 +124,7 @@
       if (d && d.config && d.config.tienda) negocio = d.config.tienda;
     } catch (e) { /* sin datos del panel */ }
   }
-  const ANCHO = () => Number(cot[k('Ancho')]) || (UV ? 28 : 59);
+  const ANCHO = () => Number(cot[k('Ancho')]) || (UV ? 26 : 59);
   const MINIMO = () => Number(cot[k('Min')]) || (UV ? 50 : 100);
   const PASO = () => Number(cot[k('Paso')]) || (UV ? 25 : 50);
   /* Precio de venta del metro (si no se cargó, el costo del metro con la rentabilidad del cotizador) */

@@ -124,9 +124,9 @@
     dtfMinimo: 0,      // sueltas: pedido mínimo en pesos (0 = sin mínimo)
     // Stickers DTF UV (página «Stickers UV» de la tienda)
     uvModo: 'sueltas', // 'sueltas' (cada sticker por su tamaño) o 'metro'
-    uvCosto: 25000,    // lo que te cuesta el metro de film UV
-    uvRollo: 30,       // ancho del rollo UV (cm)
-    uvAncho: 28,       // ancho útil que vendés (cm)
+    uvCosto: 12000,    // lo que te cuesta el metro de film UV
+    uvRollo: 27,       // ancho del rollo UV (cm)
+    uvAncho: 26,       // ancho útil que vendés (cm)
     uvMin: 50, uvPaso: 25, uvMetro: 0,   // por metro: mínimo, paso y precio del metro (0 = automático)
     uvFijo: 300,       // por sticker: fijo por unidad (recorte, tiempo)
     uvMinimo: 0,       // pedido mínimo en pesos (0 = sin mínimo)
@@ -739,8 +739,8 @@
     const cfg = cotizador();
     const UV = material === 'uv';
     const kk = (n) => cfg[(UV ? 'uv' : 'dtf') + n];
-    const COSTO_METRO = UV ? Number(cfg.uvCosto) || 25000 : cfg.metro, ROLLO = UV ? Number(cfg.uvRollo) || 30 : cfg.ancho;
-    const ANCHO = Number(kk('Ancho')) || (UV ? 28 : 59), MIN = Number(kk('Min')) || (UV ? 50 : 100), PASO = Number(kk('Paso')) || (UV ? 25 : 50);
+    const COSTO_METRO = UV ? Number(cfg.uvCosto) || 12000 : cfg.metro, ROLLO = UV ? Number(cfg.uvRollo) || 27 : cfg.ancho;
+    const ANCHO = Number(kk('Ancho')) || (UV ? 26 : 59), MIN = Number(kk('Min')) || (UV ? 50 : 100), PASO = Number(kk('Paso')) || (UV ? 25 : 50);
     const PRECIO_METRO = Number(kk('Metro')) || Math.ceil(COSTO_METRO * (1 + cfg.ganancia / 100) / 500) * 500;
     const GAP = 0.5;
     const precioSuelta = (w, h) => {
@@ -1159,7 +1159,7 @@
       if (it.tipo === 'dtf') {
         // Film usado: largo del lienzo (o lo que ocupan las sueltas) al costo del metro, según el ancho
         const uv = it.material === 'uv';
-        const metro = uv ? Number(c.uvCosto) || 25000 : c.metro, rollo = uv ? Number(c.uvRollo) || 30 : Number(c.ancho) || 60;
+        const metro = uv ? Number(c.uvCosto) || 12000 : c.metro, rollo = uv ? Number(c.uvRollo) || 27 : Number(c.ancho) || 60;
         const largo = it.modo === 'sueltas' ? Number(it.usado) || 0 : Number(it.largo) || 0;
         dtf += largo / 100 * metro * (Number(it.ancho) || rollo) / rollo * (it.modo === 'sueltas' ? 1 + c.merma / 100 : 1);
         return;
@@ -2779,13 +2779,13 @@
       const c = cotizador();
       const ej = $('#q-uv-ej', el);
       if (!ej) return;
-      const costoCm2 = (Number(c.uvCosto) || 0) / ((Number(c.uvRollo) || 30) * 100) * (1 + c.merma / 100);
+      const costoCm2 = (Number(c.uvCosto) || 0) / ((Number(c.uvRollo) || 27) * 100) * (1 + c.merma / 100);
       if (c.uvModo !== 'metro') {
         const pr = (w, h) => roundUp(w * h * costoCm2 * (1 + c.ganancia / 100) + (Number(c.uvFijo) || 0), c.redondeo);
         ej.innerHTML = `Ejemplos: 5×5 cm <b>${money(pr(5, 5))}</b> (te cuesta ${money(25 * costoCm2)}) · 8×8 cm <b>${money(pr(8, 8))}</b> · 10×10 cm <b>${money(pr(10, 10))}</b>.`;
       } else {
         const pm = Number(c.uvMetro) || Math.ceil(c.uvCosto * (1 + c.ganancia / 100) / 500) * 500;
-        const costo = c.uvCosto * (Number(c.uvAncho) || 28) / (Number(c.uvRollo) || 30);
+        const costo = c.uvCosto * (Number(c.uvAncho) || 26) / (Number(c.uvRollo) || 27);
         ej.innerHTML = `Ejemplos: ${(c.uvMin / 100).toLocaleString('es-AR')} m <b>${money(pm * c.uvMin / 100)}</b> · 1 m <b>${money(pm)}</b>. Cada metro te cuesta ${money(costo)} y tu rentabilidad es ${money(pm - costo)}.`;
       }
     };
