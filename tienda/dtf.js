@@ -86,7 +86,18 @@
      ========================================================= */
   const CFG = Object.assign({ supabaseUrl: '', supabaseKey: '', whatsapp: '', alias: '', sena: 0 }, window.TIENDA_CONFIG || {});
   // Todo se configura en Panel → Cotizador → «DTF a la venta» (ancho del rollo, mínimo, paso, forma de cobrar)
-  const COTIZADOR_INICIAL = { metro: 14000, ancho: 60, merma: 15, ganancia: 100, fijo: 1500, redondeo: 500, dtfModo: 'metro', dtfAncho: 59, dtfMin: 100, dtfPaso: 50, dtfMetro: 0, dtfFijo: 500, dtfMinimo: 0 };
+  const COTIZADOR_INICIAL = {
+    metro: 14000, ancho: 60, merma: 15, ganancia: 100, fijo: 1500, redondeo: 500,
+    dtfModo: 'metro', dtfAncho: 59, dtfMin: 100, dtfPaso: 50, dtfMetro: 0, dtfFijo: 500, dtfMinimo: 0,
+    // Stickers DTF UV (Panel → Cotizador → «Stickers UV a la venta»)
+    uvModo: 'sueltas', uvCosto: 25000, uvRollo: 30, uvAncho: 28, uvMin: 50, uvPaso: 25, uvMetro: 0, uvFijo: 300, uvMinimo: 0,
+  };
+  /* Esta misma página vende dos cosas: estampas DTF para planchar (dtf.html)
+     y stickers DTF UV (stickers.html, con <body data-producto="uv">). */
+  const UV = document.body.dataset.producto === 'uv';
+  const k = (nombre) => (UV ? 'uv' : 'dtf') + nombre;   // clave de la configuración según el producto
+  const COSTO_METRO = () => (UV ? Number(cot.uvCosto) || 25000 : Number(cot.metro) || 14000);
+  const ANCHO_ROLLO = () => (UV ? Number(cot.uvRollo) || 30 : Number(cot.ancho) || 60);
   let cot = { ...COTIZADOR_INICIAL };
   let negocio = {};
   let sb = null;
@@ -113,18 +124,19 @@
       if (d && d.config && d.config.tienda) negocio = d.config.tienda;
     } catch (e) { /* sin datos del panel */ }
   }
-  const ANCHO = () => Number(cot.dtfAncho) || 59;
-  const MINIMO = () => Number(cot.dtfMin) || 100;
-  const PASO = () => Number(cot.dtfPaso) || 50;
-  /* Precio de venta del metro (si no se cargó, el costo del metro con la ganancia del cotizador) */
-  const PRECIO_METRO = () => Number(cot.dtfMetro) || Math.ceil(cot.metro * (1 + cot.ganancia / 100) / 500) * 500;
-  const MODO = () => (cot.dtfModo === 'sueltas' ? 'sueltas' : 'metro');
-  /* Estampas sueltas: cada una se cobra por sus cm² (misma cuenta que el cotizador) + un fijo por estampa */
+  const ANCHO = () => Number(cot[k('Ancho')]) || (UV ? 28 : 59);
+  const MINIMO = () => Number(cot[k('Min')]) || (UV ? 50 : 100);
+  const PASO = () => Number(cot[k('Paso')]) || (UV ? 25 : 50);
+  /* Precio de venta del metro (si no se cargó, el costo del metro con la rentabilidad del cotizador) */
+  const PRECIO_METRO = () => Number(cot[k('Metro')]) || Math.ceil(COSTO_METRO() * (1 + cot.ganancia / 100) / 500) * 500;
+  const MODO = () => (cot[k('Modo')] === 'sueltas' ? 'sueltas' : 'metro');
+  const MINIMO_PESOS = () => Number(cot[k('Minimo')]) || 0;
+  /* Sueltas: cada estampa o sticker se cobra por sus cm² + un fijo por unidad */
   function precioSuelta(w, h) {
-    const costoCm2 = cot.metro / (cot.ancho * 100) * (1 + cot.merma / 100);
+    const costoCm2 = COSTO_METRO() / (ANCHO_ROLLO() * 100) * (1 + cot.merma / 100);
     const precioCm2 = costoCm2 * (1 + cot.ganancia / 100);
     const r = Number(cot.redondeo) || 1;
-    return Math.ceil((w * h * precioCm2 + (Number(cot.dtfFijo) || 0)) / r) * r;
+    return Math.ceil((w * h * precioCm2 + (Number(cot[k('Fijo')]) || 0)) / r) * r;
   }
   const GAP = 0.5;   // separación entre diseños para poder recortarlos (cm)
   const aliasPago = () => negocio.alias || CFG.alias || '';
@@ -264,7 +276,7 @@
       // Sueltas: el largo es el que ocupan y se paga cada estampa (con un pedido mínimo opcional)
       largo = Math.max(10, Math.ceil(best.usado));
       total = piezas.reduce((a, p) => a + precioSuelta(p.w, altoDe(p)) * p.cant, 0);
-      total = Math.max(total, piezas.length ? Number(cot.dtfMinimo) || 0 : 0);
+      total = Math.max(total, piezas.length ? MINIMO_PESOS() : 0);
     } else {
       largo = Math.max(MINIMO(), Math.ceil((best.usado - 0.001) / PASO()) * PASO());
       total = Math.round(largo / 100 * PRECIO_METRO());
@@ -342,7 +354,7 @@
     const sena = senaDe(r.total);
     sum.innerHTML = MODO() === 'sueltas' ? `
       ${piezas.map((p, i) => `<div><dt>${i + 1}. ${cm(p.w)} × ${cm(altoDe(p))} cm × ${p.cant}</dt><dd>${money(precioSuelta(p.w, altoDe(p)) * p.cant)}</dd></div>`).join('')}
-      ${Number(cot.dtfMinimo) && r.total === Number(cot.dtfMinimo) ? `<div><dt>Pedido mínimo</dt><dd>${money(cot.dtfMinimo)}</dd></div>` : ''}
+      ${MINIMO_PESOS() && r.total === MINIMO_PESOS() ? `<div><dt>Pedido mínimo</dt><dd>${money(MINIMO_PESOS())}</dd></div>` : ''}
       <hr>
       <div class="profit"><dt><b>Total</b></dt><dd>${money(r.total)}</dd></div>
       ${sena ? `<div class="sena-row"><dt>Seña para confirmar</dt><dd>${money(sena)}</dd></div>` : ''}` : `
@@ -355,7 +367,7 @@
       ${sena ? `<div class="sena-row"><dt>Seña para confirmar</dt><dd>${money(sena)}</dd></div>` : ''}`;
     $('#buy-total').textContent = money(piezas.length ? r.total : 0);
     $('#buy-detail').textContent = MODO() === 'sueltas'
-      ? (piezas.length ? `${r.copias} ${r.copias === 1 ? 'estampa' : 'estampas'}` : 'Estampas sueltas')
+      ? (piezas.length ? `${r.copias} ${r.copias === 1 ? (UV ? 'sticker' : 'estampa') : (UV ? 'stickers' : 'estampas')}` : (UV ? 'Stickers sueltos' : 'Estampas sueltas'))
       : (piezas.length ? `${metrosTxt(r.largo)} · ${r.copias} ${r.copias === 1 ? 'copia' : 'copias'}` : `Desde ${metrosTxt(MINIMO())}`);
     $('#next-btn').disabled = !piezas.length;
     $('#pay-help').innerHTML = sena
@@ -425,7 +437,7 @@
         cliente: name.slice(0, 80), telefono: tel, notas: $('#o-notes').value.trim().slice(0, 600), total: r.total,
         sena: senaDe(r.total), sena_pagada: false, stock_descontado: false, imagenes: [],
         items: [{
-          tipo: 'dtf', modo: MODO(), cantidad: 1, ancho: ANCHO(), largo: r.largo, usado: Math.round(r.usado * 10) / 10, precio_metro: MODO() === 'metro' ? PRECIO_METRO() : null,
+          tipo: 'dtf', ...(UV ? { material: 'uv' } : {}), modo: MODO(), cantidad: 1, ancho: ANCHO(), largo: r.largo, usado: Math.round(r.usado * 10) / 10, precio_metro: MODO() === 'metro' ? PRECIO_METRO() : null,
           piezas: piezasPedido,
           // Ubicación de cada copia en el lienzo (cm), para abrirlo en "Armar lienzo"
           layout: r.unidades.map((u) => ({ f: piezas.indexOf(u.p), x: Math.round(u.x * 100) / 100, y: Math.round(u.y * 100) / 100, w: Math.round(u.p.w * 100) / 100, rot: u.rot })),
@@ -467,9 +479,10 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
     const it = p.items[0];
     const codigo = p.id.slice(-6).toUpperCase();
-    const que = it.modo === 'sueltas' ? `pedido de <b>${it.layout.length} ${it.layout.length === 1 ? 'estampa' : 'estampas'}</b> (DTF)` : `lienzo de estampas (DTF) de <b>${cm(it.ancho)} × ${cm(it.largo)} cm</b>`;
+    const UNI = UV ? ['sticker', 'stickers'] : ['estampa', 'estampas'];
+    const que = it.modo === 'sueltas' ? `pedido de <b>${it.layout.length} ${it.layout.length === 1 ? UNI[0] : UNI[1]}</b>${UV ? ' UV' : ' (DTF)'}` : `lienzo de ${UNI[1]}${UV ? ' UV' : ' (DTF)'} de <b>${cm(it.ancho)} × ${cm(it.largo)} cm</b>`;
     $('#ok-text').innerHTML = `Gracias, ${esc(p.cliente)}. Tu ${que} (pedido <b>${codigo}</b>) por <b>${money(p.total)}</b> queda reservado.${p.sena ? ' Para <b>confirmarlo</b>, pagá la seña.' : ''}${modo === 'demo' ? '<br><small>(Modo demo: el pedido quedó en el panel de este dispositivo.)</small>' : ''}`;
-    const detalle = [it.modo === 'sueltas' ? `• ${it.layout.length} estampas DTF sueltas` : `• Lienzo DTF ${cm(it.ancho)} × ${cm(it.largo)} cm con ${it.layout.length} ${it.layout.length === 1 ? 'copia' : 'copias'}`];
+    const detalle = [it.modo === 'sueltas' ? `• ${it.layout.length} ${UV ? 'stickers DTF UV' : 'estampas DTF sueltas'}` : `• Lienzo ${UV ? 'de stickers UV' : 'DTF'} ${cm(it.ancho)} × ${cm(it.largo)} cm con ${it.layout.length} ${it.layout.length === 1 ? 'copia' : 'copias'}`];
     $('#ok-pay').hidden = !p.sena;
     if (p.sena) {
       TEPago.pantallaSena($('#ok-pay'), {
@@ -482,7 +495,7 @@
     const wa = whatsappNegocio();
     const link = $('#ok-wa');
     link.hidden = !wa || !!p.sena;   // con seña, los botones están en las opciones de pago
-    if (wa) link.href = `https://wa.me/${wa}?text=${encodeURIComponent([`¡Hola! Hice un pedido de DTF en la web (código ${codigo}):`, ...detalle, `Total: ${money(p.total)}`, `Soy ${p.cliente}.`].join('\n'))}`;
+    if (wa) link.href = `https://wa.me/${wa}?text=${encodeURIComponent([`¡Hola! Hice un pedido de ${UV ? 'stickers UV' : 'estampas DTF'} en la web (código ${codigo}):`, ...detalle, `Total: ${money(p.total)}`, `Soy ${p.cliente}.`].join('\n'))}`;
   }
 
   /* =========================================================
@@ -501,7 +514,15 @@
     }
     await Promise.all([cargarConfig(), window.TEVend ? TEVend.iniciar() : null]);
     if (window.TEVend) TEVend.prepararFormulario();
-    if (MODO() === 'sueltas') {
+    if (UV) {
+      // Textos de los stickers DTF UV
+      const sueltos = MODO() === 'sueltas';
+      $('.shop-opts .eyebrow').textContent = sueltos ? 'Stickers DTF UV · por sticker' : 'Stickers DTF UV · por metro';
+      $('.shop-opts .lead').innerHTML = sueltos
+        ? `Stickers de hasta <b>${cm(usable())} cm</b>. Subí tus diseños, elegí la medida y cuántos querés: cada sticker se cobra según su tamaño.`
+        : `Lienzo de <b>${cm(ANCHO())} cm</b> de ancho, desde <b>${metrosTxt(MINIMO())}</b> y de a <b>${cm(PASO())} cm</b>. Subí tus diseños, elegí la medida y cuántos querés.`;
+      $('.dtf-sheet-box .hint').textContent = sueltos ? 'Así se acomodan tus stickers para imprimirlos. Cada uno se cobra según su tamaño.' : 'Así se acomodan tus stickers en el lienzo.';
+    } else if (MODO() === 'sueltas') {
       $('#dtf-title').textContent = 'Imprimí tus estampas';
       $('.shop-opts .lead').innerHTML = `Estampas sueltas, de hasta <b>${cm(usable())} cm</b> de ancho. Subí tus diseños, elegí la medida y cuántas copias querés: cada estampa se cobra según su tamaño. Te las entregamos listas para planchar.`;
       $('.shop-opts .eyebrow').textContent = 'Estampas para planchar (DTF) · sueltas';

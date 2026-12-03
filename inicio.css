@@ -49,7 +49,7 @@ body.home { padding-bottom: 0; }
 .hero-lead { max-width: 520px; margin: 0 0 24px; color: #4a4b52; font-size: 18px; line-height: 1.55; }
 .hero-cta { display: flex; flex-wrap: wrap; gap: 10px; }
 /* Las dos opciones de la portada */
-.hero-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 4px; }
+.hero-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 4px; }
 .choice { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; gap: 10px 12px; padding: 18px; border: 1.5px solid #b9cdee; border-radius: 20px; background: #fff; color: var(--navy); text-align: left; text-decoration: none; box-shadow: 0 10px 26px #0d4fa31f; transition: transform .15s, border-color .15s, box-shadow .15s; }
 .choice:hover { border-color: var(--brand); transform: translateY(-2px); box-shadow: 0 14px 30px #0d4fa333; }
 .choice:focus-visible { outline: 3px solid var(--brand-light); outline-offset: 3px; }
@@ -218,6 +218,8 @@ body.home { padding-bottom: 0; }
     background: var(--brand); color: #fff; font-size: 15px; font-weight: 800; text-decoration: none; box-shadow: 0 12px 30px #0d4fa366;
   }
   .home-sticky a + a { background: var(--navy); }
+  .home-sticky a:nth-child(3) { background: #3f7fd0; }
+  .home-sticky a { font-size: 14px; }
   .home-sticky.is-visible { transform: none; }
   .nf-badge .home-sticky { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
   .nf-badge body.home { padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px)); }
@@ -225,3 +227,10 @@ body.home { padding-bottom: 0; }
 }
 
 .choice-tag { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 6px; background: var(--brand-soft, #e8eefc); color: var(--brand); font-size: 12px; vertical-align: 3px; }
+
+/* En pantallas grandes las tres opciones van una debajo de la otra, compactas */
+@media (min-width: 821px) {
+  .hero-choices { grid-template-columns: 1fr; max-width: 560px; }
+  .choice { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto; align-items: center; padding: 14px 16px; }
+  .choice-go { grid-column: auto; }
+}

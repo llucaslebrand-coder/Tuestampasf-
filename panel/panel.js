@@ -122,6 +122,14 @@
     dtfMetro: 0,       // precio de venta del metro (0 = costo del metro + tu ganancia)
     dtfFijo: 500,      // sueltas: fijo por estampa (recorte, tiempo)
     dtfMinimo: 0,      // sueltas: pedido mínimo en pesos (0 = sin mínimo)
+    // Stickers DTF UV (página «Stickers UV» de la tienda)
+    uvModo: 'sueltas', // 'sueltas' (cada sticker por su tamaño) o 'metro'
+    uvCosto: 25000,    // lo que te cuesta el metro de film UV
+    uvRollo: 30,       // ancho del rollo UV (cm)
+    uvAncho: 28,       // ancho útil que vendés (cm)
+    uvMin: 50, uvPaso: 25, uvMetro: 0,   // por metro: mínimo, paso y precio del metro (0 = automático)
+    uvFijo: 300,       // por sticker: fijo por unidad (recorte, tiempo)
+    uvMinimo: 0,       // pedido mínimo en pesos (0 = sin mínimo)
   };
   const ESTADOS = [
     ['sena', 'Esperando seña'], ['nuevo', 'Nuevo'], ['confirmado', 'Confirmado'], ['produccion', 'En producción'],
@@ -683,9 +691,10 @@
     return (p.items || []).map((it) => {
       if (it.tipo === 'dtf') {
         const copias = (it.layout || []).length;
+        const uv = it.material === 'uv';
         return it.modo === 'sueltas'
-          ? `DTF: ${copias} ${copias === 1 ? 'estampa suelta' : 'estampas sueltas'} (${(it.piezas || []).length} ${(it.piezas || []).length === 1 ? 'diseño' : 'diseños'})`
-          : `DTF: lienzo ${num(it.ancho, 1)} × ${num(it.largo, 1)} cm — ${(it.piezas || []).length} ${(it.piezas || []).length === 1 ? 'diseño' : 'diseños'}, ${copias} ${copias === 1 ? 'copia' : 'copias'}`;
+          ? `${uv ? 'Stickers UV' : 'DTF'}: ${copias} ${uv ? (copias === 1 ? 'sticker' : 'stickers') : (copias === 1 ? 'estampa suelta' : 'estampas sueltas')} (${(it.piezas || []).length} ${(it.piezas || []).length === 1 ? 'diseño' : 'diseños'})`
+          : `${uv ? 'Stickers UV' : 'DTF'}: lienzo ${num(it.ancho, 1)} × ${num(it.largo, 1)} cm — ${(it.piezas || []).length} ${(it.piezas || []).length === 1 ? 'diseño' : 'diseños'}, ${copias} ${copias === 1 ? 'copia' : 'copias'}`;
       }
       const m = modeloDe(it.modelo_id);
       const est = (it.estampas || []).map((e) => `${e.zona} ${num(e.ancho, 1)}×${num(e.alto, 1)} cm`).join(', ');
@@ -725,17 +734,21 @@
      cantidad; se acomodan en el lienzo y se calcula el precio igual
      que en la página de DTF de la tienda (por metro o sueltas).
      ========================================================= */
-  function pedidoDtfForm() {
+  /* material: 'dtf' (estampas para planchar) o 'uv' (stickers DTF UV) */
+  function pedidoDtfForm(material = 'dtf') {
     const cfg = cotizador();
-    const ANCHO = Number(cfg.dtfAncho) || 59, MIN = Number(cfg.dtfMin) || 100, PASO = Number(cfg.dtfPaso) || 50;
-    const PRECIO_METRO = Number(cfg.dtfMetro) || Math.ceil(cfg.metro * (1 + cfg.ganancia / 100) / 500) * 500;
+    const UV = material === 'uv';
+    const kk = (n) => cfg[(UV ? 'uv' : 'dtf') + n];
+    const COSTO_METRO = UV ? Number(cfg.uvCosto) || 25000 : cfg.metro, ROLLO = UV ? Number(cfg.uvRollo) || 30 : cfg.ancho;
+    const ANCHO = Number(kk('Ancho')) || (UV ? 28 : 59), MIN = Number(kk('Min')) || (UV ? 50 : 100), PASO = Number(kk('Paso')) || (UV ? 25 : 50);
+    const PRECIO_METRO = Number(kk('Metro')) || Math.ceil(COSTO_METRO * (1 + cfg.ganancia / 100) / 500) * 500;
     const GAP = 0.5;
     const precioSuelta = (w, h) => {
-      const costoCm2 = cfg.metro / (cfg.ancho * 100) * (1 + cfg.merma / 100);
+      const costoCm2 = COSTO_METRO / (ROLLO * 100) * (1 + cfg.merma / 100);
       const r = Number(cfg.redondeo) || 1;
-      return Math.ceil((w * h * costoCm2 * (1 + cfg.ganancia / 100) + (Number(cfg.dtfFijo) || 0)) / r) * r;
+      return Math.ceil((w * h * costoCm2 * (1 + cfg.ganancia / 100) + (Number(kk('Fijo')) || 0)) / r) * r;
     };
-    let modo = cfg.dtfModo === 'sueltas' ? 'sueltas' : 'metro';
+    let modo = kk('Modo') === 'sueltas' ? 'sueltas' : 'metro';
     const piezas = [];   // { file, url, ratio, w, cant }
     const altoDe = (p) => Math.round(p.w * p.ratio * 10) / 10;
     /* Acomoda los diseños en estantes (igual que la tienda), probando girarlos */
@@ -765,7 +778,7 @@
       if (modo === 'sueltas') {
         largo = Math.max(10, Math.ceil(best.usado));
         total = piezas.reduce((s, p) => s + precioSuelta(p.w, altoDe(p)) * p.cant, 0);
-        total = Math.max(total, piezas.length ? Number(cfg.dtfMinimo) || 0 : 0);
+        total = Math.max(total, piezas.length ? Number(kk('Minimo')) || 0 : 0);
       } else {
         largo = Math.max(MIN, Math.ceil((best.usado - 0.001) / PASO) * PASO);
         total = Math.round(largo / 100 * PRECIO_METRO);
@@ -774,13 +787,13 @@
     }
 
     openModal('Nuevo pedido', `
-      <div class="seg" style="margin-bottom:12px"><button type="button" data-tipo="remeras">Remeras con estampa</button><button type="button" class="on">Solo DTF</button></div>
+      <div class="seg" style="margin-bottom:12px"><button type="button" data-tipo="remeras">Remeras con estampa</button><button type="button" ${UV ? 'data-tipo="dtf"' : 'class="on"'}>Solo DTF</button><button type="button" ${UV ? 'class="on"' : 'data-tipo="uv"'}>Stickers UV</button></div>
       <form id="pdf-f" class="form-grid">
         <label class="field"><span class="field-label">Cliente</span><input type="text" id="pdf-cli" required maxlength="80"></label>
         <label class="field"><span class="field-label">WhatsApp</span><input type="tel" id="pdf-tel" maxlength="30"></label>
         <label class="field"><span class="field-label">Cómo se cobra</span><select id="pdf-modo">
           <option value="metro" ${modo === 'metro' ? 'selected' : ''}>Por metro (${ANCHO} cm de ancho, ${money(PRECIO_METRO)} el metro)</option>
-          <option value="sueltas" ${modo === 'sueltas' ? 'selected' : ''}>Estampas sueltas (por tamaño)</option></select></label>
+          <option value="sueltas" ${modo === 'sueltas' ? 'selected' : ''}>${UV ? 'Por sticker (por tamaño)' : 'Estampas sueltas (por tamaño)'}</option></select></label>
         <label class="field"><span class="field-label">Estado</span><select id="pdf-est">${ESTADOS.filter(([k]) => k !== 'cancelado').map(([k, l]) => `<option value="${k}" ${k === 'nuevo' ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <div class="field full"><span class="field-label">Diseños (PNG con fondo transparente)</span>
           <input type="file" id="pdf-files" accept="image/png,image/jpeg,image/webp" multiple>
@@ -792,6 +805,8 @@
       </form>
       <div class="row-actions"><button type="button" class="panel-btn" data-close>Cancelar</button><button type="button" class="download" id="pdf-ok">Guardar pedido</button></div>`, (body) => {
       $('.seg [data-tipo="remeras"]', body).addEventListener('click', () => { closeModal(); pedidoForm(); });
+      const otro = $('.seg [data-tipo="dtf"], .seg [data-tipo="uv"]', body);
+      if (otro) otro.addEventListener('click', () => { closeModal(); pedidoDtfForm(otro.dataset.tipo); });
       const totalInp = $('#pdf-total', body);
       let manual = false, calc = { total: 0, uds: [], largo: 0, usado: 0 };
       const dibujar = () => {
@@ -817,7 +832,7 @@
         $('#pdf-calc', body).innerHTML = piezas.length
           ? (modo === 'metro'
             ? `Lienzo de <b>${ANCHO} × ${num(calc.largo, 0)} cm</b> (ocupan ${num(calc.usado, 1)} cm) · ${calc.uds.length} copias → <b>${money(calc.total)}</b>`
-            : `${calc.uds.length} estampas sueltas → <b>${money(calc.total)}</b>${Number(cfg.dtfMinimo) && calc.total === Number(cfg.dtfMinimo) ? ' (pedido mínimo)' : ''}`)
+            : `${calc.uds.length} ${UV ? 'stickers' : 'estampas sueltas'} → <b>${money(calc.total)}</b>${Number(kk('Minimo')) && calc.total === Number(kk('Minimo')) ? ' (pedido mínimo)' : ''}`)
           : 'Subí los diseños para calcular el precio.';
         if (!manual) totalInp.value = calc.total;
         $('#pdf-recalc', body).hidden = !manual || Number(totalInp.value) === calc.total;
@@ -901,7 +916,7 @@
             imgs.push(await Store.putImage(new File([f], `${i + 1}-${f.name}`, { type: f.type })));
           }
           const item = {
-            tipo: 'dtf', modo, ancho: ANCHO, largo: calc.largo, usado: Math.round(calc.usado * 10) / 10,
+            tipo: 'dtf', ...(UV ? { material: 'uv' } : {}), modo, ancho: ANCHO, largo: calc.largo, usado: Math.round(calc.usado * 10) / 10,
             precio_metro: modo === 'metro' ? PRECIO_METRO : null,
             piezas: piezas.map((p, i) => ({ archivo: imgs[i].name, nombre: p.file.name, ancho: p.w, alto: altoDe(p), cantidad: p.cant, precio: modo === 'sueltas' ? precioSuelta(p.w, altoDe(p)) : null })),
             layout: calc.uds.map((u) => ({ f: u.f, x: Math.round(u.x * 10) / 10, y: Math.round(u.y * 10) / 10, w: u.w0, rot: u.rot })),
@@ -916,7 +931,7 @@
           await Store.save('pedidos', p);
           piezas.forEach((x) => URL.revokeObjectURL(x.url));
           closeModal();
-          toast('Pedido de DTF guardado.');
+          toast(UV ? 'Pedido de stickers guardado.' : 'Pedido de DTF guardado.');
           refresh();
           pedidoDetalle(p.id);
         } catch (err) {
@@ -941,7 +956,7 @@
     const m0 = modeloDe(pref.modelo_id) || modelos[0];
     const est = pref.estampas && pref.estampas.length ? pref.estampas : [{ zona: 'Pecho', ancho: 10, alto: 10, cantidad: 1 }];
     openModal(orig ? `Editar pedido #${orig.numero || '–'}` : 'Nuevo pedido', `
-      ${orig ? '' : '<div class="seg" style="margin-bottom:12px"><button type="button" class="on">Remeras con estampa</button><button type="button" data-tipo="dtf">Solo DTF</button></div>'}
+      ${orig ? '' : '<div class="seg" style="margin-bottom:12px"><button type="button" class="on">Remeras con estampa</button><button type="button" data-tipo="dtf">Solo DTF</button><button type="button" data-tipo="uv">Stickers UV</button></div>'}
       <form id="pf" class="form-grid">
         <label class="field"><span class="field-label">Cliente</span><input type="text" id="pf-cli" required maxlength="80" value="${esc(pref.cliente || '')}"></label>
         <label class="field"><span class="field-label">WhatsApp</span><input type="tel" id="pf-tel" placeholder="Ej.: 3424 123456" value="${esc(pref.telefono || '')}"></label>
@@ -964,6 +979,8 @@
       <div class="row-actions"><button type="button" class="panel-btn" data-close>Cancelar</button><button type="button" class="download" id="pf-ok">${orig ? 'Guardar cambios' : 'Guardar pedido'}</button></div>`, (body) => {
       const aDtf = $('.seg [data-tipo="dtf"]', body);
       if (aDtf) aDtf.addEventListener('click', () => { closeModal(); pedidoDtfForm(); });
+      const aUv = $('.seg [data-tipo="uv"]', body);
+      if (aUv) aUv.addEventListener('click', () => { closeModal(); pedidoDtfForm('uv'); });
       const mod = $('#pf-mod', body);
       // Renglones de remeras: color, talle y cantidad (todas con las mismas estampas)
       const m0x = modeloDe(mod.value);
@@ -1141,8 +1158,10 @@
     (p.items || []).forEach((it) => {
       if (it.tipo === 'dtf') {
         // Film usado: largo del lienzo (o lo que ocupan las sueltas) al costo del metro, según el ancho
+        const uv = it.material === 'uv';
+        const metro = uv ? Number(c.uvCosto) || 25000 : c.metro, rollo = uv ? Number(c.uvRollo) || 30 : Number(c.ancho) || 60;
         const largo = it.modo === 'sueltas' ? Number(it.usado) || 0 : Number(it.largo) || 0;
-        dtf += largo / 100 * c.metro * (Number(it.ancho) || c.ancho) / (Number(c.ancho) || 60) * (it.modo === 'sueltas' ? 1 + c.merma / 100 : 1);
+        dtf += largo / 100 * metro * (Number(it.ancho) || rollo) / rollo * (it.modo === 'sueltas' ? 1 + c.merma / 100 : 1);
         return;
       }
       const m = modeloDe(it.modelo_id);
@@ -1515,8 +1534,9 @@
     const out = [];
     (p.items || []).forEach((it) => {
       if (it.tipo === 'dtf') {
-        if (it.modo === 'sueltas') (it.piezas || []).forEach((pz) => out.push({ cant: pz.cantidad || 1, det: `Estampa DTF ${num(pz.ancho, 1)} × ${num(pz.alto, 1)} cm${pz.nombre ? ` (${pz.nombre})` : ''}`, imp: pz.precio ? pz.precio * (pz.cantidad || 1) : '' }));
-        else out.push({ cant: 1, det: `Lienzo de estampas DTF ${num(it.ancho, 1)} × ${num(it.largo, 1)} cm (${(it.layout || []).length} estampas)`, imp: '' });
+        const uv = it.material === 'uv';
+        if (it.modo === 'sueltas') (it.piezas || []).forEach((pz) => out.push({ cant: pz.cantidad || 1, det: `${uv ? 'Sticker DTF UV' : 'Estampa DTF'} ${num(pz.ancho, 1)} × ${num(pz.alto, 1)} cm${pz.nombre ? ` (${pz.nombre})` : ''}`, imp: pz.precio ? pz.precio * (pz.cantidad || 1) : '' }));
+        else out.push({ cant: 1, det: `Lienzo de ${uv ? 'stickers UV' : 'estampas DTF'} ${num(it.ancho, 1)} × ${num(it.largo, 1)} cm (${(it.layout || []).length} ${uv ? 'stickers' : 'estampas'})`, imp: '' });
         return;
       }
       const m = modeloDe(it.modelo_id);
@@ -2679,6 +2699,22 @@
             </div>
             <p class="field-help" id="q-dtf-ej"></p>
           </details>
+          <details class="box" id="q-uv"><summary><b>Stickers UV a la venta</b> · página «Stickers UV»</summary>
+            <p class="field-help" style="margin-top:6px">Cómo se venden los stickers DTF UV en la tienda. Usa la misma merma, rentabilidad y redondeo de arriba.</p>
+            <div class="form-grid" style="margin-top:8px">
+              <label class="field full"><span class="field-label">Cómo se cobra</span><select data-cs="uvModo"><option value="sueltas" ${cfg.uvModo !== 'metro' ? 'selected' : ''}>Por sticker (según su tamaño)</option><option value="metro" ${cfg.uvModo === 'metro' ? 'selected' : ''}>Por metro de lienzo</option></select></label>
+              <label class="field"><span class="field-label">Te cuesta el metro de film UV ($)</span><input type="number" data-c="uvCosto" min="0" step="500" value="${cfg.uvCosto}"></label>
+              <label class="field"><span class="field-label">Ancho del rollo UV (cm)</span><input type="number" data-c="uvRollo" min="5" max="200" step="0.5" value="${cfg.uvRollo}"></label>
+              <label class="field"><span class="field-label">Ancho útil que vendés (cm)</span><input type="number" data-c="uvAncho" min="5" max="200" step="0.5" value="${cfg.uvAncho}"></label>
+              ${cfg.uvModo !== 'metro' ? `
+              <label class="field"><span class="field-label">Fijo por sticker ($)</span><input type="number" data-c="uvFijo" min="0" step="50" value="${cfg.uvFijo}"></label>
+              <label class="field"><span class="field-label">Pedido mínimo ($, 0 = sin mínimo)</span><input type="number" data-c="uvMinimo" min="0" step="500" value="${cfg.uvMinimo}"></label>` : `
+              <label class="field"><span class="field-label">Largo mínimo (cm)</span><input type="number" data-c="uvMin" min="10" step="5" value="${cfg.uvMin}"></label>
+              <label class="field"><span class="field-label">Aumenta de a (cm)</span><input type="number" data-c="uvPaso" min="1" step="5" value="${cfg.uvPaso}"></label>
+              <label class="field"><span class="field-label">Precio de venta del metro ($)</span><input type="number" data-c="uvMetro" min="0" step="500" value="${cfg.uvMetro || ''}" placeholder="${money(Math.ceil(cfg.uvCosto * (1 + cfg.ganancia / 100) / 500) * 500)} (automático)"></label>`}
+            </div>
+            <p class="field-help" id="q-uv-ej"></p>
+          </details>
           <section class="box"><h2>Prendas</h2>
             <div class="form-grid">
               <label class="field"><span class="field-label">Modelo</span><select id="q-mod">${Store.data.modelos.map((m) => `<option value="${m.id}" ${m.id === quote.modelo_id ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')}</select></label>
@@ -2738,9 +2774,25 @@
         ej.innerHTML = `Ejemplos: ${(c.dtfMin / 100).toLocaleString('es-AR')} m <b>${money(pm * c.dtfMin / 100)}</b> · ${((c.dtfMin + c.dtfPaso) / 100).toLocaleString('es-AR')} m <b>${money(pm * (c.dtfMin + c.dtfPaso) / 100)}</b>. Cada metro te cuesta ${money(costo)} y ganás ${money(pm - costo)}.`;
       }
     };
+    // Ejemplos de precios de los stickers UV
+    const drawUv = () => {
+      const c = cotizador();
+      const ej = $('#q-uv-ej', el);
+      if (!ej) return;
+      const costoCm2 = (Number(c.uvCosto) || 0) / ((Number(c.uvRollo) || 30) * 100) * (1 + c.merma / 100);
+      if (c.uvModo !== 'metro') {
+        const pr = (w, h) => roundUp(w * h * costoCm2 * (1 + c.ganancia / 100) + (Number(c.uvFijo) || 0), c.redondeo);
+        ej.innerHTML = `Ejemplos: 5×5 cm <b>${money(pr(5, 5))}</b> (te cuesta ${money(25 * costoCm2)}) · 8×8 cm <b>${money(pr(8, 8))}</b> · 10×10 cm <b>${money(pr(10, 10))}</b>.`;
+      } else {
+        const pm = Number(c.uvMetro) || Math.ceil(c.uvCosto * (1 + c.ganancia / 100) / 500) * 500;
+        const costo = c.uvCosto * (Number(c.uvAncho) || 28) / (Number(c.uvRollo) || 30);
+        ej.innerHTML = `Ejemplos: ${(c.uvMin / 100).toLocaleString('es-AR')} m <b>${money(pm * c.uvMin / 100)}</b> · 1 m <b>${money(pm)}</b>. Cada metro te cuesta ${money(costo)} y tu rentabilidad es ${money(pm - costo)}.`;
+      }
+    };
     const drawOut = () => {
       drawTabla();
       drawDtf();
+      drawUv();
       const r = calcular(cotizador(), quote);
       $('#q-out', el).innerHTML = `<small class="eyebrow" style="display:block">Total a cobrar</small><span class="big">${money(r.total)}</span>
         <dl class="breakdown">
@@ -2783,9 +2835,10 @@
       c[sel.dataset.cs] = sel.value;
       Store.data.config.cotizador = c;
       await Store.setConfig('cotizador', c);
-      const abierto = $('#q-dtf', el).open;
+      const abierto = $('#q-dtf', el).open, abiertoUv = $('#q-uv', el).open;
       refresh();
       if (abierto) $('#q-dtf').open = true;
+      if (abiertoUv) $('#q-uv').open = true;
     }));
     $$('[data-c]', el).forEach((inp) => inp.addEventListener('input', () => {
       const c = cotizador();
