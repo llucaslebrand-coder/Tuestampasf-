@@ -53,3 +53,8 @@
 .dtf-fondo:hover { background: #dbeaff; }
 
 .dtf-que { margin: 0 0 8px; padding: 10px 12px; border-left: 3px solid var(--brand); border-radius: 0 10px 10px 0; background: #eef4ff; color: var(--ink); font-size: 14px; line-height: 1.45; }
+
+/* Botón para destrabar la proporción: ancho y alto por separado */
+.dtf-prop { align-self: end; min-height: 34px; padding: 4px 10px; border: 1px solid #cfd8e6; border-radius: 9px; background: #fff; color: #33415c; font: 600 13px var(--font); cursor: pointer; white-space: nowrap; }
+.dtf-prop:hover { background: #f3f6fb; }
+.dtf-prop.libre { border-color: #f0b44c; background: #fff6e5; color: #7a4a00; }

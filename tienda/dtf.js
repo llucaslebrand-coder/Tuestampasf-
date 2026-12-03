@@ -150,7 +150,10 @@
   const MAX_COPIAS = 200;
   let piezas = [];   // { id, img, prev, thumb, name, w (cm), cant, alpha }
 
-  const altoDe = (p) => p.w * p.img.height / p.img.width;
+  // Alto: proporcional al diseño, salvo que el cliente destrabe la proporción (p.h guarda el alto libre)
+  const altoDe = (p) => (p.h != null ? p.h : p.w * p.img.height / p.img.width);
+  // Cuánto se estira o aplasta el diseño con la medida libre (1 = sin deformar)
+  const deformacion = (p) => (p.h != null ? (p.h / p.w) / (p.img.height / p.img.width) : 1);
   const usable = () => ANCHO() - GAP * 2;
 
   async function agregarArchivos(files) {
@@ -182,18 +185,22 @@
     const ul = $('#list');
     ul.innerHTML = piezas.map((p, i) => {
       const h = altoDe(p);
-      const ppp = Math.round(p.img.width / (p.w / 2.54));
+      const ppp = Math.round(Math.min(p.img.width / (p.w / 2.54), p.img.height / (h / 2.54)));
+      const libre = p.h != null;
+      const def = deformacion(p);
       return `<li class="dtf-item" data-id="${p.id}">
-        <img src="${p.thumb}" alt="" width="64" height="64">
+        <img src="${p.thumb}" alt="" width="64" height="64"${libre ? ` style="object-fit:fill;aspect-ratio:${(p.w / h).toFixed(3)};height:auto"` : ''}>
         <div class="dtf-item-body">
           <b title="${esc(p.name)}">${i + 1}. ${esc(p.name)}</b>
           <div class="dtf-item-ctrls">
             <label>Ancho <span class="unit-input"><input type="number" data-k="w" min="0.5" step="0.5" value="${cm(p.w).replace(',', '.')}" inputmode="decimal"><i>cm</i></span></label>
-            <label>Alto <span class="unit-input"><input type="number" data-k="h" min="1" step="0.5" value="${cm(h).replace(',', '.')}" inputmode="decimal"><i>cm</i></span></label>
+            <label>Alto <span class="unit-input"><input type="number" data-k="h" min="0.5" step="0.5" value="${cm(h).replace(',', '.')}" inputmode="decimal"><i>cm</i></span></label>
+            <button type="button" class="dtf-prop${libre ? ' libre' : ''}" data-act="prop" aria-pressed="${libre}" title="${libre ? 'Volver a mantener la proporción del diseño' : 'Elegir ancho y alto por separado'}">${libre ? '🔓 Medida libre' : '🔗 Mantener proporción'}</button>
             <label>Copias <span class="qty small"><button type="button" data-act="menos" aria-label="Una copia menos">−</button><input type="number" data-k="cant" min="1" max="${MAX_COPIAS}" value="${p.cant}" inputmode="numeric"><button type="button" data-act="mas" aria-label="Una copia más">+</button></span></label>
           </div>
           ${MODO() === 'sueltas' ? `<small class="dtf-price">${money(precioSuelta(p.w, h))} c/u${p.cant > 1 ? ` · ${money(precioSuelta(p.w, h) * p.cant)}` : ''}</small>` : ''}
           ${ppp < 150 ? `<small class="dtf-warn">Poca resolución para ${cm(p.w)} cm (${ppp} ppp): puede verse pixelado.</small>` : ''}
+          ${libre && Math.abs(def - 1) > 0.03 ? `<small class="dtf-warn">Con ${cm(p.w)} × ${cm(h)} cm el diseño se ${def > 1 ? 'estira a lo alto' : 'aplasta'} (no mantiene su forma). Tocá «🔓 Medida libre» para volver a la proporción.</small>` : ''}
           ${!p.alpha ? '<small class="dtf-warn">Tiene fondo: se imprime con ese fondo.</small>' : ''}
           ${window.TEFondo ? `<button type="button" class="dtf-fondo" data-act="fondo">${p.alpha ? (p.editado ? '✨ Retocar fondo' : '✨ Quitar algún color') : '✨ Quitar el fondo'}</button>` : ''}
         </div>
@@ -216,8 +223,23 @@
         actualizar();
       };
       const num = (v) => Number(String(v).replace(',', '.'));
-      li.querySelector('[data-k="w"]').addEventListener('change', (e) => ponerAncho(num(e.target.value)));
-      li.querySelector('[data-k="h"]').addEventListener('change', (e) => ponerAncho(num(e.target.value) / ratio));
+      // Medida libre: ancho y alto por separado (cada lado entra en el lienzo, girado si hace falta)
+      const ponerLibre = (w, h) => {
+        const max = Math.max(usable(), 0);
+        w = clamp(w || p.w, 0.5, 1000); h = clamp(h || p.h, 0.5, 1000);
+        if (w > max && h > max) {
+          if (w >= h) w = max; else h = max;
+          toast(`Más grande no entra en el lienzo de ${cm(ANCHO())} cm: queda en ${cm(w)} × ${cm(h)} cm.`);
+        }
+        p.w = Math.round(w * 100) / 100; p.h = Math.round(h * 100) / 100;
+        actualizar();
+      };
+      li.querySelector('[data-k="w"]').addEventListener('change', (e) => (p.h != null ? ponerLibre(num(e.target.value), p.h) : ponerAncho(num(e.target.value))));
+      li.querySelector('[data-k="h"]').addEventListener('change', (e) => (p.h != null ? ponerLibre(p.w, num(e.target.value)) : ponerAncho(num(e.target.value) / ratio)));
+      li.querySelector('[data-act="prop"]').addEventListener('click', () => {
+        if (p.h != null) { p.h = null; ponerAncho(p.w); toast('El alto vuelve a seguir la forma del diseño.'); }
+        else { p.h = Math.round(altoDe(p) * 100) / 100; actualizar(); toast('Medida libre: ahora podés poner el ancho y el alto que quieras.'); }
+      });
       li.querySelector('[data-k="cant"]').addEventListener('change', (e) => { p.cant = clamp(Math.round(Number(e.target.value) || 1), 1, MAX_COPIAS); actualizar(); });
       li.querySelector('[data-act="menos"]').addEventListener('click', () => { p.cant = Math.max(1, p.cant - 1); actualizar(); });
       li.querySelector('[data-act="mas"]').addEventListener('click', () => { p.cant = Math.min(MAX_COPIAS, p.cant + 1); actualizar(); });
@@ -237,6 +259,7 @@
         p.editado = !nuevo.sinCambios;
         // Si se recortó, el ancho en cm baja en proporción: lo que queda mide lo mismo que antes
         p.w = Math.max(0.5, Math.round(anchoOriginal * p.frac * 100) / 100);
+        p.h = null;   // tras retocar, el alto vuelve a seguir la forma del diseño
         actualizar();
         toast(nuevo.sinCambios ? 'Volviste al diseño original.' : 'Listo: diseño retocado.');
       });
@@ -246,6 +269,20 @@
   /* =========================================================
      4. ACOMODAR EN EL LIENZO (por estantes, como "Armar lienzo")
      ========================================================= */
+  // Con medida libre, el archivo que se manda ya va con la forma elegida (para imprimir tal cual)
+  function estirada(p) {
+    const d = deformacion(p);
+    if (Math.abs(d - 1) < 0.005) return p.img;
+    let w = p.img.width, h = Math.round(p.img.height * d);
+    const k = Math.min(1, 6000 / Math.max(w, h));
+    w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+    const c = createCanvas(w, h);
+    const x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(p.img, 0, 0, w, h);
+    return c;
+  }
+
   function acomodar(girar) {
     const U = usable();
     const unidades = [];
@@ -426,7 +463,7 @@
       for (let i = 0; i < piezas.length; i++) {
         const p = piezas[i];
         const nombre = `dtf-${i + 1}-${slug(p.name)}-${cm(p.w).replace(',', '.')}x${cm(altoDe(p)).replace(',', '.')}cm.png`;
-        files.push({ blob: await toBlob(p.img, 'image/png'), name: nombre });
+        files.push({ blob: await toBlob(estirada(p), 'image/png'), name: nombre });
         piezasPedido.push({ archivo: nombre, nombre: p.name.slice(0, 80), ancho: Math.round(p.w * 10) / 10, alto: Math.round(altoDe(p) * 10) / 10, cantidad: p.cant, precio: MODO() === 'sueltas' ? precioSuelta(p.w, altoDe(p)) : null });
       }
       const vista = createCanvas(1, 1);
