@@ -702,7 +702,7 @@
       ? `Pedidos de la tienda que todavía no pagaron la seña. No descuentan stock y se borran solos a los ${VENCE_DIAS} días. Cuando llegue el comprobante, abrí el pedido y tocá «Seña recibida».`
       : 'Los pedidos de la tienda llegan acá cuando pagan la seña, con la imagen lista. También podés cargarlos a mano.';
     el.innerHTML = head('Pedidos', ayuda,
-      '<button type="button" class="panel-btn primary" data-act="new">＋ Nuevo pedido</button>') + `
+      '<button type="button" class="panel-btn" data-act="recibos">🧾 Recibos</button><button type="button" class="panel-btn primary" data-act="new">＋ Nuevo pedido</button>') + `
       <div class="tabs" role="group" aria-label="Filtrar pedidos">${filtros.map(([k, l]) => `<button type="button" data-f="${k}" aria-pressed="${pedidoFiltro === k}">${l}</button>`).join('')}</div>
       ${list.length ? `<div class="table-wrap"><table class="tbl tbl-pedidos"><thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Detalle</th><th>Estado</th><th class="num">Total</th></tr></thead><tbody>
         ${list.map((p) => `<tr data-id="${p.id}" style="cursor:pointer" tabindex="0">
@@ -712,6 +712,7 @@
       </tbody></table></div>` : '<div class="box"><p class="empty">No hay pedidos en esta lista.</p></div>'}`;
     el.querySelector('[data-act="new"]').addEventListener('click', () => pedidoForm());
     $$('.tabs button', el).forEach((b) => b.addEventListener('click', () => { pedidoFiltro = b.dataset.f; refresh(); }));
+    el.querySelector('[data-act="recibos"]').addEventListener('click', listaRecibos);
     $$('tr[data-id]', el).forEach((tr) => {
       tr.addEventListener('click', () => pedidoDetalle(tr.dataset.id));
       tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') pedidoDetalle(tr.dataset.id); });
@@ -1483,6 +1484,219 @@
     toast(`Pedido #${cur.numero || ''}: ${estadoLabel(nuevo)}${nuevo === 'produccion' ? ' · stock descontado' : ''}.`);
   }
 
+  /* =========================================================
+     RECIBOS: comprobante simple (no es factura) de lo que se cobró.
+     Se arma desde un pedido o suelto, y queda guardado con su número.
+     ========================================================= */
+  const UNIDADES = ['', 'un', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte', 'veintiún', 'veintidós', 'veintitrés', 'veinticuatro', 'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve'];
+  const DECENAS = ['', '', '', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
+  const CENTENAS = ['', 'ciento', 'doscientos', 'trescientos', 'cuatrocientos', 'quinientos', 'seiscientos', 'setecientos', 'ochocientos', 'novecientos'];
+  function menosDeMil(n) {
+    if (n === 100) return 'cien';
+    const c = Math.floor(n / 100), r = n % 100;
+    let s = CENTENAS[c];
+    if (r) s += (s ? ' ' : '') + (r < 30 ? UNIDADES[r] : DECENAS[Math.floor(r / 10)] + (r % 10 ? ' y ' + UNIDADES[r % 10] : ''));
+    return s;
+  }
+  /* 20500 → "veinte mil quinientos" (para "la suma de pesos …") */
+  function enLetras(n) {
+    n = Math.round(Math.abs(Number(n) || 0));
+    if (!n) return 'cero';
+    const mill = Math.floor(n / 1e6), miles = Math.floor((n % 1e6) / 1000), resto = n % 1000;
+    const partes = [];
+    if (mill) partes.push(mill === 1 ? 'un millón' : `${menosDeMil(mill)} millones`);
+    if (miles) partes.push(miles === 1 ? 'mil' : `${menosDeMil(miles)} mil`);
+    if (resto) partes.push(menosDeMil(resto));
+    return partes.join(' ');
+  }
+  const recibosCfg = () => ({ ultimo: 0, lista: [], ...(Store.data.config.recibos || {}) });
+  /* Renglones del recibo a partir de un pedido (cantidad, detalle, importe opcional) */
+  function renglonesDe(p) {
+    const out = [];
+    (p.items || []).forEach((it) => {
+      if (it.tipo === 'dtf') {
+        if (it.modo === 'sueltas') (it.piezas || []).forEach((pz) => out.push({ cant: pz.cantidad || 1, det: `Estampa DTF ${num(pz.ancho, 1)} × ${num(pz.alto, 1)} cm${pz.nombre ? ` (${pz.nombre})` : ''}`, imp: pz.precio ? pz.precio * (pz.cantidad || 1) : '' }));
+        else out.push({ cant: 1, det: `Lienzo de estampas DTF ${num(it.ancho, 1)} × ${num(it.largo, 1)} cm (${(it.layout || []).length} estampas)`, imp: '' });
+        return;
+      }
+      const m = modeloDe(it.modelo_id);
+      const zonas = (it.estampas || []).map((e) => `${e.zona.toLowerCase()} ${num(e.ancho, 0)}×${num(e.alto, 0)} cm`).join(', ');
+      out.push({ cant: Number(it.cantidad) || 1, det: `${m ? m.nombre : 'Remera'} ${it.color} talle ${it.talle}${zonas ? ` estampada (${zonas})` : ''}`, imp: '' });
+    });
+    return out;
+  }
+
+  async function pdfRecibo(r) {
+    const logo = await cargarLogo();
+    const x0 = 15, x1 = 195, items = [];
+    const T = (s, x, y, ptz, bold = false, extra = {}) => items.push({ t: 'texto', s: String(s), x, y, pt: ptz, bold, ...extra });
+    const derecha = (s, x, y, ptz, bold = false) => T(s, x - anchoTexto(String(s), ptz, bold), y, ptz, bold);
+    const linea = (y, gris = 0.75, w = 0.4) => items.push({ t: 'linea', x: x0, y, x2: x1, gris, w });
+    const t = Store.data.config.tienda || {};
+    // Encabezado
+    if (logo) items.push({ t: 'logo', x: x0, y: 12, s: 24 });
+    T('Tu Estampa SF', x0 + 28, 20, 16, true);
+    T('Remeras estampadas y estampas DTF · Santa Fe', x0 + 28, 26, 9);
+    if (t.whatsapp) T(`WhatsApp ${t.whatsapp}${t.alias ? ` · Alias ${t.alias}` : ''}`, x0 + 28, 31, 9);
+    derecha('RECIBO', x1, 20, 20, true);
+    derecha(`N° ${String(r.numero).padStart(4, '0')}`, x1, 27, 11, true);
+    derecha(`Fecha: ${fmtDate(r.fecha)}`, x1, 32.5, 10);
+    linea(39, 0.2, 0.8);
+    // Quién paga y cuánto
+    let y = 48;
+    T('Recibí de:', x0, y, 10); T(r.cliente || '—', x0 + 22, y, 12, true);
+    y += 8;
+    T('La suma de pesos:', x0, y, 10);
+    const letras = `${enLetras(r.monto)} ($ ${Math.round(r.monto).toLocaleString('es-AR')})`;
+    T(letras.charAt(0).toUpperCase() + letras.slice(1), x0 + 33, y, 11, true);
+    y += 7;
+    T(`Forma de pago: ${r.forma}${r.pedido ? ` · Pedido #${r.pedidoNumero || ''}` : ''}`, x0, y, 10);
+    // Detalle
+    y += 10;
+    items.push({ t: 'caja', x: x0, y: y - 4.6, w: x1 - x0, h: 6.6 });
+    T('Cant.', x0 + 2, y, 9, true); T('En concepto de', x0 + 18, y, 9, true); derecha('Importe', x1 - 2, y, 9, true);
+    y += 7;
+    r.renglones.forEach((l) => {
+      let det = String(l.det);
+      const max = x1 - x0 - 50;
+      if (anchoTexto(det, 10, false) > max) { while (anchoTexto(det + '…', 10, false) > max) det = det.slice(0, -1); det += '…'; }
+      T(String(l.cant), x0 + 2, y, 10); T(det, x0 + 18, y, 10);
+      if (Number(l.imp) > 0) derecha(money(l.imp), x1 - 2, y, 10);
+      y += 6;
+      linea(y - 4, 0.88, 0.3);
+    });
+    // Totales
+    y += 4;
+    const fila = (lbl, val, bold = false, ptz = 10) => { derecha(lbl, x1 - 42, y, ptz, bold); derecha(val, x1 - 2, y, ptz, bold); y += 6.5; };
+    fila('Total del trabajo', money(r.total));
+    if (r.anterior > 0) fila('Pagado antes', money(r.anterior));
+    fila('Recibido en este recibo', money(r.monto), true, 12);
+    fila(r.saldo > 0 ? 'Saldo pendiente' : 'Saldo', r.saldo > 0 ? money(r.saldo) : 'Pagado', r.saldo > 0);
+    if (r.nota) { y += 2; T(`Nota: ${r.nota}`, x0, y, 9); y += 6; }
+    // Firma y aclaración
+    y = Math.max(y + 16, 150);
+    items.push({ t: 'linea', x: x1 - 70, y, x2: x1, gris: 0.4, w: 0.4 });
+    T('Firma y aclaración', x1 - 57, y + 5, 9);
+    T('Documento no válido como factura.', x0, y + 5, 8, false);
+    return pdfEtiquetas([items], logo);
+  }
+
+  /* Ventana para armar el recibo (de un pedido o suelto) */
+  function reciboForm(pedidoId = null) {
+    const p = pedidoId ? Store.data.pedidos.find((x) => x.id === pedidoId) : null;
+    const c = p ? cuentaPedido(p) : null;
+    const anteriores = p ? (p.historial || []).filter((h) => h.tipo === 'recibo').reduce((a, h) => a + (Number(h.monto) || 0), 0) : 0;
+    const renglones = p ? renglonesDe(p) : [{ cant: 1, det: '', imp: '' }];
+    const hoy = new Date().toISOString().slice(0, 10);
+    // Por defecto: lo que falta recibir según los pagos cargados (o el total)
+    const montoSug = p ? Math.max(0, (c.cobrado || 0) - anteriores) || c.saldo || c.total : '';
+    openModal(p ? `Recibo · pedido #${p.numero || '–'}` : 'Recibo suelto', `
+      <form id="rf" class="form-grid">
+        <label class="field"><span class="field-label">Recibí de</span><input type="text" id="rf-cli" maxlength="80" value="${esc(p ? p.cliente : '')}" required></label>
+        <label class="field"><span class="field-label">Fecha</span><input type="date" id="rf-fecha" value="${hoy}"></label>
+        <div class="field full"><span class="field-label">En concepto de</span><div id="rf-lin"></div><button type="button" class="panel-btn" id="rf-add">＋ Agregar renglón</button></div>
+        <label class="field"><span class="field-label">Total del trabajo ($)</span><input type="number" id="rf-total" min="0" step="1" value="${p ? Math.round(p.total) : ''}"></label>
+        <label class="field"><span class="field-label">Monto que recibís ahora ($)</span><input type="number" id="rf-monto" min="1" step="1" value="${montoSug || ''}" required></label>
+        <label class="field"><span class="field-label">Forma de pago</span><select id="rf-forma"><option>Efectivo</option><option>Transferencia</option><option>Mercado Pago</option><option>Otro</option></select></label>
+        <label class="field"><span class="field-label">Nota (opcional)</span><input type="text" id="rf-nota" maxlength="120" placeholder="Ej.: seña del pedido"></label>
+        <p class="field-help full" id="rf-res"></p>
+      </form>
+      <div class="row-actions"><button type="button" class="panel-btn" data-close>Cancelar</button><button type="button" class="download" id="rf-ok">🧾 Emitir recibo</button></div>`, (body) => {
+      const lin = $('#rf-lin', body);
+      const draw = () => {
+        lin.innerHTML = renglones.map((l, i) => `<div class="stamp-row rf-row" data-i="${i}">
+          <label>Cant.<input type="number" data-k="cant" min="1" value="${l.cant}"></label>
+          <label>Detalle<input type="text" data-k="det" maxlength="90" value="${esc(l.det)}" placeholder="Ej.: 10 stickers DTF 8×8 cm"></label>
+          <label>Importe ($, opcional)<input type="number" data-k="imp" min="0" value="${l.imp}"></label>
+          <button type="button" class="icon-btn danger" aria-label="Quitar renglón">✕</button></div>`).join('');
+        $$('.rf-row', lin).forEach((r) => {
+          const i = Number(r.dataset.i);
+          $$('[data-k]', r).forEach((inp) => inp.addEventListener('input', () => { renglones[i][inp.dataset.k] = inp.value; resumen(); }));
+          r.querySelector('button').addEventListener('click', () => { renglones.splice(i, 1); if (!renglones.length) renglones.push({ cant: 1, det: '', imp: '' }); draw(); });
+        });
+        resumen();
+      };
+      const totalCalc = () => {
+        const suma = renglones.reduce((a, l) => a + (Number(l.imp) || 0), 0);
+        return Number($('#rf-total', body).value) || suma;
+      };
+      function resumen() {
+        const suma = renglones.reduce((a, l) => a + (Number(l.imp) || 0), 0);
+        if (suma && !p && !$('#rf-total', body).dataset.tocado) $('#rf-total', body).value = suma;
+        const tot = totalCalc(), m = Number($('#rf-monto', body).value) || 0;
+        const saldo = Math.max(0, tot - anteriores - m);
+        $('#rf-res', body).innerHTML = m ? `Recibo por <b>${money(m)}</b> (${enLetras(m)} pesos)${anteriores ? ` · ya tenía recibos por ${money(anteriores)}` : ''} · ${saldo ? `queda un saldo de <b>${money(saldo)}</b>` : '<b>queda todo pagado</b>'}.` : '';
+      }
+      $('#rf-total', body).addEventListener('input', (e) => { e.target.dataset.tocado = '1'; resumen(); });
+      $('#rf-monto', body).addEventListener('input', resumen);
+      $('#rf-add', body).addEventListener('click', () => { renglones.push({ cant: 1, det: '', imp: '' }); draw(); });
+      draw();
+      $('#rf-ok', body).addEventListener('click', async () => {
+        const cliente = $('#rf-cli', body).value.trim();
+        const monto = Math.round(Number($('#rf-monto', body).value) || 0);
+        const lineas = renglones.filter((l) => String(l.det).trim()).map((l) => ({ cant: Math.max(1, Math.round(Number(l.cant) || 1)), det: String(l.det).trim(), imp: Number(l.imp) || 0 }));
+        if (!cliente) { toast('Escribí a quién le hacés el recibo.', true); return; }
+        if (!lineas.length) { toast('Agregá al menos un renglón con el detalle.', true); return; }
+        if (monto <= 0) { toast('Escribí el monto que recibís.', true); return; }
+        const total = totalCalc() || monto;
+        const cfg = recibosCfg();
+        const r = {
+          numero: (cfg.ultimo || 0) + 1, fecha: new Date(`${$('#rf-fecha', body).value || hoy}T12:00:00`).toISOString(),
+          cliente, renglones: lineas, total, anterior: anteriores, monto, saldo: Math.max(0, total - anteriores - monto),
+          forma: $('#rf-forma', body).value, nota: $('#rf-nota', body).value.trim(),
+          pedido: p ? p.id : null, pedidoNumero: p ? p.numero : null, telefono: p ? p.telefono || '' : '',
+        };
+        const btn = $('#rf-ok', body);
+        btn.disabled = true; btn.textContent = 'Emitiendo…';
+        try {
+          await Store.setConfig('recibos', { ultimo: r.numero, lista: [r, ...(cfg.lista || [])].slice(0, 1000) });
+          if (p) await Store.save('pedidos', { ...p, historial: [...(p.historial || []), { tipo: 'recibo', numero: r.numero, fecha: r.fecha, monto }] });
+          closeModal();
+          await entregarRecibo(r);
+          refresh();
+        } catch (err) {
+          toast('No se pudo emitir: ' + (err.message || err), true);
+          btn.disabled = false; btn.textContent = '🧾 Emitir recibo';
+        }
+      });
+    });
+  }
+  /* Descarga, comparte (celular) o manda por WhatsApp un recibo ya emitido */
+  async function entregarRecibo(r) {
+    const blob = await pdfRecibo(r);
+    const nombre = `recibo-${String(r.numero).padStart(4, '0')}-${(r.cliente || '').replace(/[^\w]+/g, '-').slice(0, 30)}.pdf`;
+    const archivo = new File([blob], nombre, { type: 'application/pdf' });
+    const wa = r.telefono ? waLink(r.telefono, `¡Hola ${r.cliente}! Te paso el recibo N° ${String(r.numero).padStart(4, '0')} por ${money(r.monto)}${r.saldo ? `. Queda un saldo de ${money(r.saldo)}` : '. ¡Quedó todo pagado!'}\nGracias por elegir Tu Estampa SF.`) : null;
+    openModal(`Recibo N° ${String(r.numero).padStart(4, '0')}`, `
+      <p>Recibo para <b>${esc(r.cliente)}</b> por <b>${money(r.monto)}</b>${r.saldo ? ` · saldo ${money(r.saldo)}` : ' · todo pagado'}.</p>
+      <div class="row-actions" style="justify-content:flex-start">
+        <button type="button" class="download" id="rc-pdf">↓ Descargar PDF</button>
+        ${navigator.canShare && navigator.canShare({ files: [archivo] }) ? '<button type="button" class="panel-btn primary" id="rc-share">Compartir (WhatsApp, mail…)</button>' : ''}
+        ${wa ? '<button type="button" class="panel-btn" id="rc-wa">Avisarle por WhatsApp</button>' : ''}
+      </div>
+      <p class="field-help">En el celular, «Compartir» manda el PDF directo por WhatsApp. En la PC, descargalo y adjuntalo en el chat.</p>
+      <div class="row-actions"><button type="button" class="panel-btn" data-close>Listo</button></div>`, (body) => {
+      $('#rc-pdf', body).addEventListener('click', () => downloadBlob(blob, nombre));
+      const sh = $('#rc-share', body);
+      if (sh) sh.addEventListener('click', async () => { try { await navigator.share({ files: [archivo], title: `Recibo ${r.numero}` }); } catch (e) { /* cancelado */ } });
+      const w = $('#rc-wa', body);
+      if (w) w.addEventListener('click', () => window.open(wa, '_blank', 'noopener'));
+    });
+  }
+  /* Lista de recibos emitidos (para volver a bajarlos) */
+  function listaRecibos() {
+    const lista = recibosCfg().lista || [];
+    openModal('Recibos emitidos', lista.length ? `
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th class="num">Monto</th><th></th></tr></thead><tbody>
+      ${lista.slice(0, 200).map((r, i) => `<tr><td>${String(r.numero).padStart(4, '0')}</td><td>${fmtDate(r.fecha)}</td><td>${esc(r.cliente)}${r.pedidoNumero ? ` <small class="field-help">· pedido #${r.pedidoNumero}</small>` : ''}</td><td class="num">${money(r.monto)}</td><td><button type="button" class="panel-btn" data-r="${i}">Ver</button></td></tr>`).join('')}
+      </tbody></table></div>
+      <div class="row-actions"><button type="button" class="panel-btn" data-close>Cerrar</button><button type="button" class="download" id="rl-nuevo">＋ Recibo suelto</button></div>` : `<p class="empty">Todavía no emitiste recibos.</p>
+      <div class="row-actions"><button type="button" class="panel-btn" data-close>Cerrar</button><button type="button" class="download" id="rl-nuevo">＋ Recibo suelto</button></div>`, (body) => {
+      $$('[data-r]', body).forEach((b) => b.addEventListener('click', () => entregarRecibo(lista[Number(b.dataset.r)])));
+      $('#rl-nuevo', body).addEventListener('click', () => reciboForm());
+    });
+  }
+
   async function pedidoDetalle(id) {
     const p = Store.data.pedidos.find((x) => x.id === id);
     if (!p) return;
@@ -1535,6 +1749,7 @@
       <div class="row-actions">
         <button type="button" class="panel-btn danger-btn" id="pd-del">Eliminar</button>
         <button type="button" class="panel-btn" id="pd-edit">✎ Editar pedido e importe</button>
+        <button type="button" class="panel-btn" id="pd-recibo">🧾 Recibo</button>
         ${p.telefono ? '<button type="button" class="panel-btn" id="pd-wa">WhatsApp</button>' : ''}
         ${!p.stock_descontado && ['produccion', 'listo', 'entregado'].includes(p.estado) ? '<button type="button" class="panel-btn" id="pd-stock">Descontar stock</button>' : ''}
         <button type="button" class="download" data-close>Listo</button>
@@ -1545,6 +1760,7 @@
         pedidoDetalle(id);
       });
       $('#pd-edit', body).addEventListener('click', () => pedidoForm({}, id));
+      $('#pd-recibo', body).addEventListener('click', () => reciboForm(id));
       // Vendedor del pedido
       const pv = $('#pd-vend', body), pn = $('#pd-nivel', body);
       const cambioVend = async () => { await asignarVendedor(id, pv.value, pn ? pn.value : 'venta'); refresh(); pedidoDetalle(id); };
@@ -2005,6 +2221,8 @@
       let s = '0 g\n';
       items.forEach((it) => {
         if (it.t === 'borde') s += `q 0.6 G 0.4 w [2 2] 0 d ${pt(it.x)} ${Y(it.y + it.h)} ${pt(it.w)} ${pt(it.h)} re S Q\n`;
+        if (it.t === 'linea') s += `q ${it.gris ?? 0.6} G ${it.w || 0.4} w ${pt(it.x)} ${Y(it.y)} m ${pt(it.x2)} ${Y(it.y)} l S Q\n`;
+        if (it.t === 'caja') s += `q 0.93 0.95 0.98 rg ${pt(it.x)} ${Y(it.y + it.h)} ${pt(it.w)} ${pt(it.h)} re f Q\n`;
         if (it.t === 'logo' && logo) s += `q ${pt(it.s)} 0 0 ${pt(it.s)} ${pt(it.x)} ${Y(it.y + it.s)} cm /Logo Do Q\n`;
         if (it.t === 'texto') s += `BT /${it.bold ? 'F2' : 'F1'} ${it.pt.toFixed(2)} Tf ${pt(it.x)} ${Y(it.y)} Td (${enc(it.s)}) Tj ET\n`;
         if (it.t === 'barras') it.bars.forEach((b) => { s += `${pt(it.x + b.x * it.mod)} ${Y(it.y + it.h)} ${pt(b.w * it.mod)} ${pt(it.h)} re f\n`; });
