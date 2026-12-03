@@ -717,7 +717,7 @@
       <div class="tabs" role="group" aria-label="Filtrar pedidos">${filtros.map(([k, l]) => `<button type="button" data-f="${k}" aria-pressed="${pedidoFiltro === k}">${l}</button>`).join('')}</div>
       ${list.length ? `<div class="table-wrap"><table class="tbl tbl-pedidos"><thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Detalle</th><th>Estado</th><th class="num">Total</th></tr></thead><tbody>
         ${list.map((p) => `<tr data-id="${p.id}" style="cursor:pointer" tabindex="0">
-          <td class="tp-num">#${p.numero || '–'}${p.origen === 'tienda' ? ' <span class="badge st-nuevo">Tienda</span>' : ''}${vendDe(p) ? ` <span class="badge vend-badge">👤 ${esc(vendDe(p).nombre)}</span>` : ''}${p.estado === 'sena' && p.sena_pagada ? ' <span class="badge st-listo">Pagado</span>' : ''}</td><td class="tp-fecha">${fmtDate(p.fecha)}</td>
+          <td class="tp-num">#${p.numero || '–'}${p.origen === 'tienda' ? ' <span class="badge st-nuevo">Tienda</span>' : ''}${vendDe(p) ? ` <span class="badge vend-badge">👤 ${esc(vendDe(p).nombre)}</span>` : ''}${p.estado === 'sena' && p.sena_pagada ? ' <span class="badge st-listo">Pagado</span>' : ''}${sinSena(p) && !['entregado', 'cancelado'].includes(p.estado) ? ' <span class="badge st-sena">Sin seña</span>' : ''}</td><td class="tp-fecha">${fmtDate(p.fecha)}</td>
           <td class="tp-cli">${esc(p.cliente)}</td><td class="tp-det" style="white-space:normal;max-width:320px">${esc(itemsResumen(p).join(' · '))}</td>
           <td class="tp-est"><span class="badge st-${p.estado}">${estadoLabel(p.estado)}</span></td><td class="num tp-tot">${money(p.total)}${(() => { const c = cuentaPedido(p); return c.cobrado > 0 && c.saldo > 0 ? `<small class="tp-saldo">falta ${money(c.saldo)}</small>` : (c.cobrado > 0 && !c.saldo ? '<small class="tp-saldo is-ok">pagado</small>' : ''); })()}</td></tr>`).join('')}
       </tbody></table></div>` : '<div class="box"><p class="empty">No hay pedidos en esta lista.</p></div>'}`;
@@ -1045,7 +1045,7 @@
         <label class="field"><span class="field-label">Total ($) · ${orig ? 'el importe acordado' : 'se calcula solo, podés cambiarlo'}</span><input type="number" id="pf-total" min="0" step="100" value="${Math.round(pref.total || 0)}"></label>
         ${orig
     ? `<label class="field"><span class="field-label">Seña ($) · 0 si no hay</span><input type="number" id="pf-sena" min="0" step="100" value="${Math.round(Number(orig.sena) || 0)}"></label>
-       <label class="check full"><input type="checkbox" id="pf-sena-ok" ${orig.sena_pagada || !['sena', 'nuevo'].includes(orig.estado) ? 'checked' : ''}> La seña ya está cobrada</label>`
+       <label class="check full"><input type="checkbox" id="pf-sena-ok" ${orig.sena_pagada || (!['sena', 'nuevo'].includes(orig.estado) && !sinSena(orig)) ? 'checked' : ''}> La seña ya está cobrada</label>`
     : `<label class="field"><span class="field-label">Estado</span><select id="pf-est-sel">${ESTADOS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>`}
         <label class="field full"><span class="field-label">${orig ? 'Agregar imágenes' : 'Imágenes del cliente'}</span><input type="file" id="pf-img" accept="image/*,.pdf" multiple></label>
         <label class="field full"><span class="field-label">Notas</span><textarea id="pf-notas" maxlength="1000">${esc(pref.notas || '')}</textarea></label>
@@ -1583,6 +1583,9 @@
      Se guardan en el historial del pedido como { tipo: 'cobro' }.
      ========================================================= */
   const cobrosDe = (p) => (p.historial || []).filter((h) => h.tipo === 'cobro');
+  // Pedido que se produce sin cobrar la seña (marca en el historial; paga todo junto después)
+  const sinSena = (p) => !p.sena_pagada && (p.historial || []).some((h) => h.tipo === 'sin_sena');
+  const marcaSinSena = (p) => (sinSena({ ...p, sena_pagada: false }) ? p.historial || [] : [...(p.historial || []), { tipo: 'sin_sena', fecha: new Date().toISOString() }]);
   function cuentaPedido(p) {
     const total = Number(p.total) || 0;
     const sena = p.sena_pagada ? Number(p.sena) || 0 : 0;
@@ -1605,7 +1608,7 @@
     if (nuevo === 'entregado' && cuentaPedido({ ...prev, ...extra }).saldo > 0
       && !confirm(`Al pedido #${prev.numero || ''} le falta cobrar ${money(cuentaPedido({ ...prev, ...extra }).saldo)}.\n¿Lo marcás como entregado igual?`)) return false;
     const ahora = new Date().toISOString();
-    const historial = [...(prev.historial || []), { estado: nuevo, fecha: ahora }];
+    const historial = [...(extra.historial || prev.historial || []), { estado: nuevo, fecha: ahora }];
     const cierre = ['entregado', 'cancelado'].includes(nuevo)
       ? { cerrado: ahora, costo: nuevo === 'entregado' ? costoPedido({ ...prev, costo: null }) : prev.costo || null }
       : { cerrado: null };
@@ -1913,13 +1916,14 @@
       })()}
       <p><b>Total: ${money(p.total)}</b>${p.telefono ? ` · WhatsApp: ${esc(p.telefono)}` : ''}</p>
       ${p.pago && p.pago.proveedor === 'mercadopago' ? `<p class="sena-line is-ok">✓ Pagado con <b>Mercado Pago</b>: ${money(p.pago.monto)}${p.pago.recargo ? ` (incluye ${money(p.pago.recargo)} de costo de Mercado Pago)` : ''}${p.pago.metodo ? ` · ${esc(p.pago.metodo)}` : ''} el ${fmtDateTime(p.pago.fecha)} · operación ${esc(p.pago.id)}</p>` : ''}
-      ${p.sena && !p.sena_pagada ? `<p class="sena-line">⏳ Seña pendiente: <b>${money(p.sena)}</b>${p.estado === 'sena' ? ` · Se borra el ${fmtDate(venceEl(p))} si no paga` : ''}</p>` : ''}
+      ${sinSena(p) && !['entregado', 'cancelado'].includes(p.estado) ? `<p class="sena-line">Se hace <b>sin seña</b>: paga todo junto (${money(cuentaPedido(p).saldo)}).</p>` : ''}
+      ${p.sena && !p.sena_pagada && !sinSena(p) ? `<p class="sena-line">⏳ Seña pendiente: <b>${money(p.sena)}</b>${p.estado === 'sena' ? ` · Se borra el ${fmtDate(venceEl(p))} si no paga` : ''}</p>` : ''}
       ${(() => {
         const c = cuentaPedido(p);
         return `<section class="cobros" aria-label="Pagos del pedido">
           <div class="cobros-sum"><div><small>Total</small><b>${money(c.total)}</b></div><div><small>Cobrado</small><b>${money(c.cobrado)}</b></div><div class="${c.saldo ? 'is-debe' : 'is-ok'}"><small>${c.saldo ? 'Falta cobrar' : 'Pagado'}</small><b>${c.saldo ? money(c.saldo) : '✓'}</b></div></div>
           ${c.sena || cobrosDe(p).length ? `<ul class="cobros-list">
-            ${c.sena ? `<li><span>${p.pago && p.pago.fecha ? fmtDate(p.pago.fecha) : ''}</span><span>Seña${p.pago && p.pago.proveedor === 'mercadopago' ? ' (Mercado Pago)' : ''}</span><b>${money(c.sena)}</b><i></i></li>` : ''}
+            ${c.sena ? `<li><span>${p.pago && p.pago.fecha ? fmtDate(p.pago.fecha) : ''}</span><span>Seña${p.pago && p.pago.proveedor === 'mercadopago' ? ' (Mercado Pago)' : ''}</span><b>${money(c.sena)}</b>${p.pago && p.pago.proveedor === 'mercadopago' ? '<i></i>' : '<button type="button" class="icon-btn danger" id="pd-nosena" aria-label="No cobré esta seña" title="No cobré esta seña">✕</button>'}</li>` : ''}
             ${cobrosDe(p).map((x) => `<li><span>${fmtDate(x.fecha)}</span><span>${esc(x.nota || 'Pago')}</span><b>${money(x.monto)}</b><button type="button" class="icon-btn danger" data-cobro="${x.id}" aria-label="Borrar este pago">✕</button></li>`).join('')}
           </ul>` : ''}
           ${p.estado !== 'cancelado' ? `<form class="cobro-form" id="pd-cobro" ${c.saldo ? '' : 'hidden'}>
@@ -1936,6 +1940,7 @@
         return `<li class="${i < pos ? 'is-done' : ''} ${i === pos ? 'is-now' : ''}">${l}${f && i <= pos ? `<small>${f.getDate()}/${f.getMonth() + 1}</small>` : ''}</li>`;
       }).join('')}</ol>` : ''}
       ${siguientePaso(p) ? `<button type="button" class="download" id="pd-next">${siguientePaso(p).label}</button>` : ''}
+      ${p.estado === 'sena' && !p.sena_pagada ? '<button type="button" class="panel-btn" id="pd-sinsena">▶ Producir sin seña (paga todo después)</button>' : ''}
       ${(p.items || []).some((x) => x.tipo === 'dtf') ? '<button type="button" class="panel-btn" id="pd-lienzo">▦ Abrir en «Armar lienzo» para imprimir</button>' : ''}
       ${p.notas ? `<p class="panel-note">${esc(p.notas)}</p>` : ''}
       <div class="field"><span class="field-label">Imágenes</span><div class="thumbs" id="pd-imgs">${(p.imagenes || []).length ? 'Cargando…' : '<span class="field-help">Sin imágenes.</span>'}</div></div>
@@ -1981,6 +1986,23 @@
       }));
       const lz = $('#pd-lienzo', body);
       if (lz) lz.addEventListener('click', () => { closeModal(); abrirLienzoPedido(Store.data.pedidos.find((x) => x.id === id)); });
+      // Producir sin cobrar la seña: el saldo queda por el total y se cobra todo junto después
+      const ss = $('#pd-sinsena', body);
+      if (ss) ss.addEventListener('click', async () => {
+        ss.disabled = true;
+        await cambiarEstado(id, 'produccion', { sena_pagada: false, historial: marcaSinSena(Store.data.pedidos.find((x) => x.id === id)) });
+        refresh();
+        pedidoDetalle(id);
+      });
+      // Corregir una seña marcada como cobrada que en realidad no se cobró
+      const ns = $('#pd-nosena', body);
+      if (ns) ns.addEventListener('click', async () => {
+        if (!confirm('¿No cobraste esta seña? El pedido queda sin seña y el saldo vuelve a ser el total.')) return;
+        const cur = Store.data.pedidos.find((x) => x.id === id);
+        await Store.save('pedidos', { ...cur, sena_pagada: false, historial: marcaSinSena(cur) });
+        refresh();
+        pedidoDetalle(id);
+      });
       const nx = $('#pd-next', body);
       if (nx) nx.addEventListener('click', async () => {
         const paso = siguientePaso(Store.data.pedidos.find((x) => x.id === id));
@@ -1995,9 +2017,9 @@
         const texto = p.estado === 'sena'
           ? `Hola ${p.cliente}! Te escribo de Tu Estampa SF por tu pedido de ${money(p.total)}. Para confirmarlo falta la seña de ${money(p.sena)}${t.alias ? ` al alias ${t.alias}` : ''}. Cuando la transfieras, mandame el comprobante por acá. ¡Gracias!`
           : p.estado === 'listo'
-            ? `Hola ${p.cliente}! Tu pedido #${p.numero || ''} de Tu Estampa SF ya está listo para retirar 🎉${p.sena && p.sena_pagada ? ` Te queda por pagar ${money(p.total - p.sena)}.` : ''}`
+            ? `Hola ${p.cliente}! Tu pedido #${p.numero || ''} de Tu Estampa SF ya está listo para retirar 🎉${cuentaPedido(p).saldo ? ` Te queda por pagar ${money(cuentaPedido(p).saldo)}.` : ''}`
             : p.estado === 'produccion'
-              ? `Hola ${p.cliente}! Recibimos tu seña y tu pedido #${p.numero || ''} ya está en producción. Te avisamos cuando esté listo (3 a 5 días).`
+              ? `Hola ${p.cliente}! ${sinSena(p) ? 'Tu' : 'Recibimos tu seña y tu'} pedido #${p.numero || ''} ya está en producción. Te avisamos cuando esté listo (3 a 5 días).`
               : `Hola ${p.cliente}! Te escribo de Tu Estampa SF por tu pedido #${p.numero || ''}: ${estadoLabel(p.estado).toLowerCase()}.`;
         const link = waLink(p.telefono, texto);
         if (link) window.open(link, '_blank', 'noopener');
