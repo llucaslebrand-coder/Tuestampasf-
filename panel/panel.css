@@ -212,7 +212,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 /* ---------- Responsive ---------- */
 @media (max-width: 980px) {
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .quote { grid-template-columns: 1fr; }
+  .quote { grid-template-columns: minmax(0, 1fr); }
   .quote-total { position: static; }
 }
 @media (max-width: 640px) {
@@ -361,3 +361,7 @@ html, body { overflow-x: clip; }
 
 .cod-aviso { border-color: #b9d2f5; background: #eef5ff; }
 .cod-aviso p { margin: 6px 0 10px; }
+
+/* Que las cajas del cotizador no se salgan de la pantalla en el celular (la tabla se desliza adentro) */
+.quote > *, .quote details, .quote .box { min-width: 0; }
+.quote .table-wrap { overflow-x: auto; }
