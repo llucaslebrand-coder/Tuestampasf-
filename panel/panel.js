@@ -810,6 +810,37 @@
   }
 
   /* material: 'dtf' (estampas para planchar) o 'uv' (stickers DTF UV) */
+  /* Vuelve a acomodar un lienzo ya guardado (p. ej. si cambió la cantidad de un diseño) */
+  function reacomodarLienzo(it) {
+    const cfg = cotizador(), UV = it.material === 'uv', GAP = 0.5, ANCHO = Number(it.ancho) || (UV ? 26 : 59);
+    const kk = (n) => cfg[(UV ? 'uv' : 'dtf') + n];
+    const MIN = Number(kk('Min')) || (UV ? 50 : 100), PASO = Number(kk('Paso')) || (UV ? 25 : 50);
+    const acomodar = (girar) => {
+      const U = ANCHO - GAP * 2, uds = [];
+      (it.piezas || []).forEach((p, f) => {
+        const w0 = Number(p.ancho) || 1, h0 = Number(p.alto) || 1;
+        let rot = 0;
+        if (w0 > U && h0 <= U) rot = 90; else if (girar && h0 > w0 && h0 <= U) rot = 90;
+        for (let i = 0; i < (Number(p.cantidad) || 1); i++) uds.push({ f, rot, w: rot ? h0 : w0, h: rot ? w0 : h0, w0 });
+      });
+      uds.sort((a, b) => b.h - a.h);
+      const est = [];
+      let y = GAP;
+      uds.forEach((u) => {
+        let sh = est.find((x) => x.x + u.w <= ANCHO - GAP + 0.001 && u.h <= x.h + 0.001);
+        if (!sh) { sh = { y, x: GAP, h: u.h }; est.push(sh); y += u.h + GAP; }
+        u.x = sh.x; u.y = sh.y; sh.x += u.w + GAP;
+      });
+      return { uds, usado: uds.length ? y : 0 };
+    };
+    const a = acomodar(false), b = acomodar(true);
+    const best = b.usado < a.usado - 0.01 ? b : a;
+    it.usado = Math.round(best.usado * 10) / 10;
+    it.largo = it.modo === 'sueltas' ? Math.max(10, Math.ceil(best.usado)) : Math.max(MIN, Math.ceil((best.usado - 0.001) / PASO) * PASO);
+    it.layout = best.uds.map((u) => ({ f: u.f, x: Math.round(u.x * 10) / 10, y: Math.round(u.y * 10) / 10, w: u.w0, rot: u.rot }));
+    return it;
+  }
+
   function pedidoDtfForm(material = 'dtf') {
     const cfg = cotizador();
     const UV = material === 'uv';
@@ -1048,7 +1079,7 @@ fb.addEventListener('click', async () => {
     const libresOrig = orig ? (orig.items || []).filter((x) => x.tipo === 'libre') : [];
     const lienzosOrig = orig ? (orig.items || []).filter((x) => x.tipo === 'dtf') : [];   // lienzos de DTF o stickers (se mantienen)
     // Copia editable: descripción de cada diseño y precio c/u (los diseños y la ubicación no cambian)
-    const lienzosEd = lienzosOrig.map((it) => ({ ...it, piezas: (it.piezas || []).map((pz) => ({ ...pz })) }));
+    const lienzosEd = lienzosOrig.map((it) => ({ ...it, piezas: (it.piezas || []).map((pz) => ({ ...pz, detalle: pz.detalle || (pz.sinDiseno && pz.nombre ? pz.nombre.replace(/^Sin diseño:?\s*/, '') : '') })) }));
     const soloDtf = !!orig && !remerasOrig.length;   // sin remeras nuestras: la sección de remeras arranca apagada
     if (orig) {
       const it0 = remerasOrig[0] || {};
@@ -1071,8 +1102,9 @@ fb.addEventListener('click', async () => {
         ${lienzosEd.length ? `<div class="field full"><span class="field-label">DTF o stickers del pedido · podés escribir qué es cada diseño</span>
           ${lienzosEd.map((it, a) => `<p class="field-help" style="margin:6px 0 2px">${esc(itemsResumen({ items: [lienzosOrig[a]] })[0])}</p>
           ${(it.piezas || []).map((pz, b) => `<div class="stamp-row lz-row">
-            <span class="lz-med">${pz.cantidad || 1}× ${num(pz.ancho, 1)} × ${num(pz.alto, 1)} cm</span>
-            <label>Descripción<input type="text" data-lz="${a}.${b}" data-k="detalle" maxlength="80" value="${esc(pz.detalle || '')}" placeholder="${esc(pz.nombre ? `Ej.: logo, número… (${pz.nombre})` : 'Ej.: logo del club, número 10')}"></label>
+            <span class="lz-med">${num(pz.ancho, 1)} × ${num(pz.alto, 1)} cm</span>
+            <label>Cantidad<input type="number" data-lz="${a}.${b}" data-k="cantidad" min="1" max="2000" step="1" value="${pz.cantidad || 1}"></label>
+            <label>Descripción<input type="text" data-lz="${a}.${b}" data-k="detalle" maxlength="80" value="${esc(pz.detalle || (pz.sinDiseno && pz.nombre ? pz.nombre.replace(/^Sin diseño:?\s*/, '') : ''))}" placeholder="${esc(pz.nombre ? `Ej.: logo, número… (${pz.nombre})` : 'Ej.: logo del club, número 10')}"></label>
             ${it.modo === 'sueltas' ? `<label>Precio c/u ($)<input type="number" data-lz="${a}.${b}" data-k="precio" min="0" step="1" value="${Math.round(Number(pz.precio) || 0)}"></label>` : ''}
           </div>`).join('')}`).join('')}</div>` : ''}
         <div class="field full"><span class="field-label">Otros trabajos (estampado en prenda del cliente, stickers UV, DTF…)</span><div id="pf-libres"></div><button type="button" class="panel-btn" id="pf-libre-add">＋ Agregar trabajo</button></div>
@@ -1172,7 +1204,14 @@ fb.addEventListener('click', async () => {
         const [a, b] = inp.dataset.lz.split('.').map(Number);
         const pz = lienzosEd[a].piezas[b];
         if (inp.dataset.k === 'precio') { pz.precio = Math.max(0, Math.round(Number(inp.value) || 0)); recalc(); }
-        else pz.detalle = inp.value.trim();
+        else if (inp.dataset.k === 'cantidad') {
+          // Otra cantidad: se vuelven a acomodar los diseños en el lienzo (y cambia el largo si se cobra por metro)
+          const n = Math.round(Number(inp.value) || 0);
+          if (n < 1) return;
+          pz.cantidad = Math.min(2000, n);
+          reacomodarLienzo(lienzosEd[a]);
+          recalc();
+        } else pz.detalle = inp.value.trim();
       }));
       $('#pf-libre-add', body).addEventListener('click', () => { libres.push({ categoria: 'servicio', cantidad: 1, detalle: '', ancho: 0, alto: 0, precio: precioLibre('servicio'), lista: precioLibre('servicio') }); drawLibres(); recalc(); });
       const estBox = $('#pf-est', body);
