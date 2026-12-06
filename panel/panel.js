@@ -713,7 +713,7 @@
       ? `Pedidos de la tienda que todavía no pagaron la seña. No descuentan stock y se borran solos a los ${VENCE_DIAS} días. Cuando llegue el comprobante, abrí el pedido y tocá «Seña recibida».`
       : 'Los pedidos de la tienda llegan acá cuando pagan la seña, con la imagen lista. También podés cargarlos a mano.';
     el.innerHTML = head('Pedidos', ayuda,
-      '<button type="button" class="panel-btn" data-act="recibos">🧾 Recibos</button><button type="button" class="panel-btn primary" data-act="new">＋ Nuevo pedido</button>') + `
+      '<button type="button" class="panel-btn" data-act="presupuestos">📄 Presupuestos</button><button type="button" class="panel-btn" data-act="recibos">🧾 Recibos</button><button type="button" class="panel-btn primary" data-act="new">＋ Nuevo pedido</button>') + `
       <div class="tabs" role="group" aria-label="Filtrar pedidos">${filtros.map(([k, l]) => `<button type="button" data-f="${k}" aria-pressed="${pedidoFiltro === k}">${l}</button>`).join('')}</div>
       ${list.length ? `<div class="table-wrap"><table class="tbl tbl-pedidos"><thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Detalle</th><th>Estado</th><th class="num">Total</th></tr></thead><tbody>
         ${list.map((p) => `<tr data-id="${p.id}" style="cursor:pointer" tabindex="0">
@@ -724,6 +724,7 @@
     el.querySelector('[data-act="new"]').addEventListener('click', () => pedidoForm());
     $$('.tabs button', el).forEach((b) => b.addEventListener('click', () => { pedidoFiltro = b.dataset.f; refresh(); }));
     el.querySelector('[data-act="recibos"]').addEventListener('click', listaRecibos);
+    el.querySelector('[data-act="presupuestos"]').addEventListener('click', listaPresupuestos);
     $$('tr[data-id]', el).forEach((tr) => {
       tr.addEventListener('click', () => pedidoDetalle(tr.dataset.id));
       tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') pedidoDetalle(tr.dataset.id); });
@@ -1694,6 +1695,7 @@ fb.addEventListener('click', async () => {
 
   /* Recibo con los colores de la marca: sirve de comprobante y de propaganda */
   async function pdfRecibo(r) {
+    const P = r.tipo === 'presupuesto';   // mismo diseño para recibos y presupuestos
     const logo = await cargarLogo();
     const AZUL = [0.051, 0.31, 0.639], MARINO = [0.106, 0.165, 0.431], CELESTE = [0.91, 0.94, 0.99], BLANCO = [1, 1, 1], GRIS = [0.36, 0.39, 0.47];
     const x0 = 15, x1 = 195, items = [];
@@ -1713,11 +1715,22 @@ fb.addEventListener('click', async () => {
     T('Tu Estampa SF', x0 + 34, 17, 20, true, BLANCO);
     T('Remeras personalizadas · Estampas DTF · Stickers', x0 + 34, 24, 10, false, [0.8, 0.86, 0.97]);
     T(`WhatsApp ${wa}   ·   Instagram @${ig}`, x0 + 34, 30.5, 9.5, true, BLANCO);
-    derecha('RECIBO', x1, 16, 18, true, BLANCO);
+    derecha(P ? 'PRESUPUESTO' : 'RECIBO', x1, 16, 18, true, BLANCO);
     derecha(`N° ${String(r.numero).padStart(4, '0')}`, x1, 23, 11, true, BLANCO);
     derecha(`Fecha: ${fmtDate(r.fecha)}`, x1, 29, 10, false, [0.8, 0.86, 0.97]);
-    // Quién paga y cuánto
     let y = 54;
+    if (P) {
+      // Para quién es, hasta cuándo vale y el plazo de entrega
+      T('Para', x0, y, 9, false, GRIS); T(r.cliente || '—', x0 + 22, y, 13, true, MARINO);
+      y += 8;
+      T(`Válido hasta el ${fmtDate(r.vence)}`, x0, y, 11, true);
+      y += 6.5;
+      T(`${r.plazo ? `Entrega: ${r.plazo}` : ''}${r.plazo && r.pedidoNumero ? '   ·   ' : ''}${r.pedidoNumero ? `Pedido #${r.pedidoNumero}` : ''}`, x0, y, 9.5, false, GRIS);
+      items.push({ t: 'caja', x: x1 - 52, y: 47, w: 52, h: 20, color: CELESTE });
+      derecha('Total', x1 - 4, 53, 9, false, GRIS);
+      derecha(money(r.total), x1 - 4, 62, 17, true, AZUL);
+    } else {
+    // Quién paga y cuánto
     T('Recibí de', x0, y, 9, false, GRIS); T(r.cliente || '—', x0 + 22, y, 13, true, MARINO);
     y += 8;
     T('La suma de pesos', x0, y, 9, false, GRIS);
@@ -1729,22 +1742,25 @@ fb.addEventListener('click', async () => {
     items.push({ t: 'caja', x: x1 - 52, y: 47, w: 52, h: 20, color: CELESTE });
     derecha('Recibido', x1 - 4, 53, 9, false, GRIS);
     derecha(money(r.monto), x1 - 4, 62, 17, true, AZUL);
+    }
     // Detalle
     y += 11;
     items.push({ t: 'caja', x: x0, y: y - 5, w: x1 - x0, h: 7.4, color: AZUL });
     // Con descuento: cada renglón a su valor real, y abajo el descuento con un porcentaje redondo
     const real = r.conDescuento === false ? 0 : realDe(r.renglones);
     const desc = real ? descuentoDe(real, r.total) : null;
-    T('Cant.', x0 + 3, y, 9, true, BLANCO); T('En concepto de', x0 + 19, y, 9, true, BLANCO); derecha(desc ? 'Valor' : 'Importe', x1 - 3, y, 9, true, BLANCO);
+    T('Cant.', x0 + 3, y, 9, true, BLANCO); T(P ? 'Detalle' : 'En concepto de', x0 + 19, y, 9, true, BLANCO); derecha(desc ? 'Valor' : 'Importe', x1 - 3, y, 9, true, BLANCO);
+    if (P) derecha('Precio c/u', x1 - 36, y, 9, true, BLANCO);
     y += 8;
     r.renglones.forEach((l, i) => {
       let det = String(l.det);
-      const max = x1 - x0 - 52;
+      const max = x1 - x0 - (P ? 80 : 52);
       if (anchoTexto(det, 10, false) > max) { while (anchoTexto(det + '…', 10, false) > max) det = det.slice(0, -1); det += '…'; }
       if (i % 2) items.push({ t: 'caja', x: x0, y: y - 4.8, w: x1 - x0, h: 6.6, color: [0.965, 0.973, 0.988] });
       T(String(l.cant), x0 + 3, y, 10); T(det, x0 + 19, y, 10);
       const val = desc ? (Number(l.lista) || Number(l.imp)) : Number(l.imp);
       if (val > 0) derecha(money(val), x1 - 3, y, 10);
+      if (P && val > 0 && Number(l.cant) > 1) derecha(money(Math.round(val / Number(l.cant))), x1 - 36, y, 10, false, GRIS);
       y += 6.6;
     });
     linea(y - 3.6, 0.8, 0.3);
@@ -1755,7 +1771,15 @@ fb.addEventListener('click', async () => {
       fila('Valor real', money(real));
       fila(`Descuento aprox. ${desc.pct}%`, `- ${money(desc.monto)}`, true, 10, [0.12, 0.48, 0.24]);
     }
-    fila(desc ? 'Total con descuento' : 'Total del trabajo', money(r.total), !!desc);
+    fila(desc ? 'Total con descuento' : (P ? 'Total' : 'Total del trabajo'), money(r.total), !!desc || P, P ? 12 : 10, P ? AZUL : null);
+    if (P) {
+      if (r.sena > 0) { fila('Seña para empezar', money(r.sena)); fila('Resto al retirar', money(Math.max(0, r.total - r.sena))); }
+      if (r.nota) { y += 2; T(`Nota: ${r.nota}`, x0, y, 9, false, GRIS); y += 6; }
+      y = Math.max(y + 12, 150);
+      T('¡Gracias por consultarnos!', x0, y, 13, true, MARINO);
+      T(`Precios válidos hasta el ${fmtDate(r.vence)}. Escribinos por WhatsApp para confirmar tu pedido.`, x0, y + 6.5, 9, false, GRIS);
+      T('Documento no válido como factura.', x0, y + 12, 8, false, GRIS);
+    } else {
     const antes = pagadoAntes(r.anterior, r.total, r.monto);
     const saldo = Math.max(0, (Number(r.total) || 0) - antes - (Number(r.monto) || 0));
     if (antes > 0) fila('Pagado antes', money(antes));
@@ -1768,6 +1792,7 @@ fb.addEventListener('click', async () => {
     T('Firma y aclaración', x1 - 57, y + 5, 9, false, GRIS);
     T('¡Gracias por tu compra!', x0, y - 2, 13, true, MARINO);
     T('Documento no válido como factura.', x0, y + 5, 8, false, GRIS);
+    }
     // Banda de abajo: contacto y lo que hacemos (sirve de propaganda)
     items.push({ t: 'caja', x: 0, y: 262, w: 210, h: 35, color: MARINO });
     items.push({ t: 'caja', x: 0, y: 262, w: 210, h: 2.5, color: AZUL });
@@ -1865,12 +1890,16 @@ fb.addEventListener('click', async () => {
   }
   /* Descarga, comparte (celular) o manda por WhatsApp un recibo ya emitido */
   async function entregarRecibo(r) {
+    const P = r.tipo === 'presupuesto', nro = String(r.numero).padStart(4, '0');
     const blob = await pdfRecibo(r);
-    const nombre = `recibo-${String(r.numero).padStart(4, '0')}-${(r.cliente || '').replace(/[^\w]+/g, '-').slice(0, 30)}.pdf`;
+    const nombre = `${P ? 'presupuesto' : 'recibo'}-${nro}-${(r.cliente || '').replace(/[^\w]+/g, '-').slice(0, 30)}.pdf`;
     const archivo = new File([blob], nombre, { type: 'application/pdf' });
-    const wa = r.telefono ? waLink(r.telefono, `¡Hola ${r.cliente}! Te paso el recibo N° ${String(r.numero).padStart(4, '0')} por ${money(r.monto)}${r.saldo ? `. Queda un saldo de ${money(r.saldo)}` : '. ¡Quedó todo pagado!'}\nGracias por elegir Tu Estampa SF.`) : null;
-    openModal(`Recibo N° ${String(r.numero).padStart(4, '0')}`, `
-      <p>Recibo para <b>${esc(r.cliente)}</b> por <b>${money(r.monto)}</b>${r.saldo ? ` · saldo ${money(r.saldo)}` : ' · todo pagado'}.</p>
+    const texto = P
+      ? `¡Hola ${r.cliente}! Te paso el presupuesto N° ${nro} por ${money(r.total)}, válido hasta el ${fmtDate(r.vence)}.${r.sena ? ` Para empezar se deja una seña de ${money(r.sena)}.` : ''}\nCualquier duda escribime. Gracias por consultar a Tu Estampa SF.`
+      : `¡Hola ${r.cliente}! Te paso el recibo N° ${nro} por ${money(r.monto)}${r.saldo ? `. Queda un saldo de ${money(r.saldo)}` : '. ¡Quedó todo pagado!'}\nGracias por elegir Tu Estampa SF.`;
+    const wa = r.telefono ? waLink(r.telefono, texto) : null;
+    openModal(`${P ? 'Presupuesto' : 'Recibo'} N° ${nro}`, `
+      <p>${P ? `Presupuesto para <b>${esc(r.cliente)}</b> por <b>${money(r.total)}</b> · válido hasta el ${fmtDate(r.vence)}` : `Recibo para <b>${esc(r.cliente)}</b> por <b>${money(r.monto)}</b>${r.saldo ? ` · saldo ${money(r.saldo)}` : ' · todo pagado'}`}.</p>
       <div class="row-actions" style="justify-content:flex-start">
         <button type="button" class="download" id="rc-pdf">↓ Descargar PDF</button>
         ${navigator.canShare && navigator.canShare({ files: [archivo] }) ? '<button type="button" class="panel-btn primary" id="rc-share">Compartir (WhatsApp, mail…)</button>' : ''}
@@ -1880,11 +1909,114 @@ fb.addEventListener('click', async () => {
       <div class="row-actions"><button type="button" class="panel-btn" data-close>Listo</button></div>`, (body) => {
       $('#rc-pdf', body).addEventListener('click', () => downloadBlob(blob, nombre));
       const sh = $('#rc-share', body);
-      if (sh) sh.addEventListener('click', async () => { try { await navigator.share({ files: [archivo], title: `Recibo ${r.numero}` }); } catch (e) { /* cancelado */ } });
+      if (sh) sh.addEventListener('click', async () => { try { await navigator.share({ files: [archivo], title: `${P ? 'Presupuesto' : 'Recibo'} ${nro}`, text: texto }); } catch (e) { /* cancelado */ } });
       const w = $('#rc-wa', body);
       if (w) w.addEventListener('click', () => window.open(wa, '_blank', 'noopener'));
     });
   }
+  /* ---------- Presupuestos (mismo diseño que el recibo) ---------- */
+  const presupuestosCfg = () => Store.data.config.presupuestos || { ultimo: 0, lista: [] };
+  function presupuestoForm(pedidoId = null) {
+    const p = pedidoId ? Store.data.pedidos.find((x) => x.id === pedidoId) : null;
+    // Renglones con precio: el acordado si lo hay, si no el valor del cotizador
+    const renglones = p ? renglonesDe(p).map((l) => ({ ...l, imp: Number(l.imp) || Number(l.lista) || '' })) : [{ cant: 1, det: '', imp: '', lista: '' }];
+    const hoy = new Date().toISOString().slice(0, 10);
+    const vence = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+    openModal(p ? `Presupuesto · pedido #${p.numero || '–'}` : 'Presupuesto', `
+      <form id="qf" class="form-grid">
+        <label class="field"><span class="field-label">Para</span><input type="text" id="qf-cli" maxlength="80" value="${esc(p ? p.cliente : '')}" required></label>
+        <label class="field"><span class="field-label">WhatsApp del cliente (para mandárselo)</span><input type="tel" id="qf-tel" maxlength="30" placeholder="342 4123456" value="${esc(p ? p.telefono || '' : '')}"></label>
+        <label class="field"><span class="field-label">Fecha</span><input type="date" id="qf-fecha" value="${hoy}"></label>
+        <label class="field"><span class="field-label">Válido hasta</span><input type="date" id="qf-vence" value="${vence}"></label>
+        <div class="field full"><span class="field-label">Detalle</span><div id="qf-lin"></div><button type="button" class="panel-btn" id="qf-add">＋ Agregar renglón</button></div>
+        <label class="field"><span class="field-label">Total ($) · suma de los renglones, podés cambiarlo</span><input type="number" id="qf-total" min="0" step="1" value="${p ? Math.round(p.total) || '' : ''}"></label>
+        <label class="field"><span class="field-label">Seña para empezar ($, opcional)</span><input type="number" id="qf-sena" min="0" step="1" value="${p && p.sena ? Math.round(p.sena) : ''}"></label>
+        <label class="field"><span class="field-label">Plazo de entrega</span><input type="text" id="qf-plazo" maxlength="60" value="3 a 5 días hábiles"></label>
+        <label class="field"><span class="field-label">Mostrar descuento</span><select id="qf-desc"><option value="1">Sí, si el total es menor al valor real</option><option value="0">No: solo el total</option></select></label>
+        <label class="field full"><span class="field-label">Nota (opcional)</span><input type="text" id="qf-nota" maxlength="120" placeholder="Ej.: precio por cantidad, incluye diseño"></label>
+        <p class="field-help full" id="qf-res"></p>
+      </form>
+      <div class="row-actions"><button type="button" class="panel-btn" data-close>Cancelar</button><button type="button" class="download" id="qf-ok">📄 Hacer presupuesto</button></div>`, (body) => {
+      const lin = $('#qf-lin', body), totInp = $('#qf-total', body);
+      let tocado = !!(p && p.total);
+      const suma = () => renglones.reduce((a, l) => a + (Number(l.imp) || 0), 0);
+      const resumen = () => {
+        if (!tocado) totInp.value = suma() || '';
+        const tot = Number(totInp.value) || 0;
+        const d = $('#qf-desc', body).value === '1' ? descuentoDe(realDe(renglones), tot) : null;
+        $('#qf-res', body).innerHTML = tot ? `Presupuesto por <b>${money(tot)}</b>${d ? ` · muestra valor real ${money(realDe(renglones))} y descuento ≈ ${d.pct}%` : ''}${Number($('#qf-sena', body).value) ? ` · seña ${money(Number($('#qf-sena', body).value))}` : ''}.` : '';
+      };
+      const draw = () => {
+        lin.innerHTML = renglones.map((l, i) => `<div class="stamp-row rf-row" data-i="${i}">
+          <label>Cant.<input type="number" data-k="cant" min="1" value="${l.cant}"></label>
+          <label>Detalle<input type="text" data-k="det" maxlength="90" value="${esc(l.det)}" placeholder="Ej.: 10 stickers UV 7×7 cm"></label>
+          <label>Importe del renglón ($)<input type="number" data-k="imp" min="0" value="${l.imp}"></label>
+          <button type="button" class="icon-btn danger" aria-label="Quitar renglón">✕</button></div>`).join('');
+        $$('.rf-row', lin).forEach((r) => {
+          const i = Number(r.dataset.i);
+          $$('[data-k]', r).forEach((inp) => inp.addEventListener('input', () => {
+            renglones[i][inp.dataset.k] = inp.value;
+            if (inp.dataset.k === 'imp') renglones[i].lista = Math.max(Number(renglones[i].lista) || 0, Number(inp.value) || 0);
+            resumen();
+          }));
+          r.querySelector('button').addEventListener('click', () => { renglones.splice(i, 1); if (!renglones.length) renglones.push({ cant: 1, det: '', imp: '', lista: '' }); draw(); });
+        });
+        resumen();
+      };
+      totInp.addEventListener('input', () => { tocado = totInp.value !== ''; resumen(); });
+      $('#qf-sena', body).addEventListener('input', resumen);
+      $('#qf-desc', body).addEventListener('change', resumen);
+      $('#qf-add', body).addEventListener('click', () => { renglones.push({ cant: 1, det: '', imp: '', lista: '' }); draw(); });
+      draw();
+      $('#qf-ok', body).addEventListener('click', async () => {
+        const cliente = $('#qf-cli', body).value.trim();
+        const lineas = renglones.filter((l) => String(l.det).trim()).map((l) => ({ cant: Math.max(1, Math.round(Number(l.cant) || 1)), det: String(l.det).trim(), imp: Math.round(Number(l.imp) || 0), lista: Math.round(Number(l.lista) || 0) }));
+        const total = Math.round(Number(totInp.value) || 0) || lineas.reduce((a, l) => a + l.imp, 0);
+        if (!cliente) { toast('Escribí para quién es el presupuesto.', true); return; }
+        if (!lineas.length) { toast('Agregá al menos un renglón con el detalle.', true); return; }
+        if (total <= 0) { toast('Poné los importes o el total.', true); return; }
+        const cfg = presupuestosCfg();
+        const q = {
+          tipo: 'presupuesto', numero: (cfg.ultimo || 0) + 1,
+          fecha: new Date(`${$('#qf-fecha', body).value || hoy}T12:00:00`).toISOString(),
+          vence: new Date(`${$('#qf-vence', body).value || vence}T12:00:00`).toISOString(),
+          cliente, telefono: $('#qf-tel', body).value.trim(), renglones: lineas, total,
+          sena: Math.round(Number($('#qf-sena', body).value) || 0), plazo: $('#qf-plazo', body).value.trim(),
+          conDescuento: $('#qf-desc', body).value === '1', nota: $('#qf-nota', body).value.trim(),
+          pedido: p ? p.id : null, pedidoNumero: p ? p.numero : null,
+        };
+        const btn = $('#qf-ok', body);
+        btn.disabled = true; btn.textContent = 'Armando…';
+        try {
+          await Store.setConfig('presupuestos', { ultimo: q.numero, lista: [q, ...(cfg.lista || [])].slice(0, 1000) });
+          closeModal();
+          await entregarRecibo(q);
+        } catch (err) {
+          toast('No se pudo hacer: ' + (err.message || err), true);
+          btn.disabled = false; btn.textContent = '📄 Hacer presupuesto';
+        }
+      });
+    });
+  }
+  function listaPresupuestos() {
+    const lista = presupuestosCfg().lista || [];
+    openModal('Presupuestos', `${lista.length ? `
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th class="num">Total</th><th></th></tr></thead><tbody>
+      ${lista.slice(0, 200).map((q, i) => `<tr><td>${String(q.numero).padStart(4, '0')}</td><td>${fmtDate(q.fecha)}</td><td>${esc(q.cliente)}${q.pedidoNumero ? ` <small class="field-help">· pedido #${q.pedidoNumero}</small>` : ''}</td><td class="num">${money(q.total)}</td><td class="rl-acc"><button type="button" class="panel-btn" data-q="${i}">Ver</button> <button type="button" class="icon-btn danger" data-qx="${i}" aria-label="Borrar presupuesto ${String(q.numero).padStart(4, '0')}" title="Borrar">✕</button></td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="empty">Todavía no hiciste presupuestos.</p>'}
+      <div class="row-actions"><button type="button" class="panel-btn" data-close>Cerrar</button><button type="button" class="download" id="ql-nuevo">＋ Presupuesto nuevo</button></div>`, (body) => {
+      $$('[data-q]', body).forEach((b) => b.addEventListener('click', () => entregarRecibo(lista[Number(b.dataset.q)])));
+      $$('[data-qx]', body).forEach((b) => b.addEventListener('click', async () => {
+        const q = lista[Number(b.dataset.qx)];
+        if (!confirm(`¿Borrar el presupuesto N° ${String(q.numero).padStart(4, '0')} de ${q.cliente}?`)) return;
+        const cfg = presupuestosCfg();
+        try { await Store.setConfig('presupuestos', { ...cfg, lista: (cfg.lista || []).filter((x) => !(x.numero === q.numero && x.fecha === q.fecha)) }); listaPresupuestos(); }
+        catch (err) { toast('No se pudo borrar: ' + (err.message || err), true); }
+      }));
+      $('#ql-nuevo', body).addEventListener('click', () => presupuestoForm());
+    });
+  }
+
   /* Lista de recibos emitidos (para volver a bajarlos) */
   // "Pagado antes" nunca puede superar lo que falta del total (p. ej. si se emitió el mismo recibo varias veces)
   const pagadoAntes = (anteriores, total, monto) => Math.min(Math.max(0, Number(anteriores) || 0), Math.max(0, (Number(total) || 0) - (Number(monto) || 0)));
@@ -1972,6 +2104,7 @@ fb.addEventListener('click', async () => {
       <div class="row-actions">
         <button type="button" class="panel-btn danger-btn" id="pd-del">Eliminar</button>
         <button type="button" class="panel-btn" id="pd-edit">✎ Editar pedido e importe</button>
+        <button type="button" class="panel-btn" id="pd-presu">📄 Presupuesto</button>
         <button type="button" class="panel-btn" id="pd-recibo">🧾 Recibo</button>
         ${p.telefono ? '<button type="button" class="panel-btn" id="pd-wa">WhatsApp</button>' : ''}
         ${!p.stock_descontado && ['produccion', 'listo', 'entregado'].includes(p.estado) ? '<button type="button" class="panel-btn" id="pd-stock">Descontar stock</button>' : ''}
@@ -1984,6 +2117,7 @@ fb.addEventListener('click', async () => {
       });
       $('#pd-edit', body).addEventListener('click', () => pedidoForm({}, id));
       $('#pd-recibo', body).addEventListener('click', () => reciboForm(id));
+      $('#pd-presu', body).addEventListener('click', () => presupuestoForm(id));
       // Vendedor del pedido
       const pv = $('#pd-vend', body), pn = $('#pd-nivel', body);
       const cambioVend = async () => { await asignarVendedor(id, pv.value, pn ? pn.value : 'venta'); refresh(); pedidoDetalle(id); };
