@@ -381,3 +381,11 @@ html, body { overflow-x: clip; }
 /* Sticker o estampa sin diseño todavía (solo la medida) */
 .dtfm-sim { display: grid; place-items: center; width: 48px; height: 48px; border: 2px dashed #9fb3d9; border-radius: 8px; background: #f2f6fd; color: #5a6f9a; font: 800 20px var(--font); }
 input.dtfm-name { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-weight: 600; }
+/* Editar descripción de cada diseño de DTF / stickers */
+.lz-row { align-items: end; }
+.lz-row .lz-med { align-self: center; font-weight: 700; white-space: nowrap; }
+.lz-row label:first-of-type { flex: 1 1 200px; }
+.lz-row { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.lz-row .lz-med { flex: 1 1 100%; }
+.lz-row label:first-of-type { flex: 3 1 220px; }
+.lz-row label:nth-of-type(2) { flex: 1 1 110px; }

@@ -694,6 +694,8 @@
       if (it.tipo === 'dtf') {
         const copias = (it.layout || []).length;
         const uv = it.material === 'uv';
+        const desc = (it.piezas || []).filter((pz) => pz.detalle).map((pz) => pz.detalle);
+        if (desc.length) return `${uv ? 'Stickers UV' : 'DTF'}: ${(it.piezas || []).map((pz) => `${pz.cantidad || 1}× ${pz.detalle || 'diseño'} (${num(pz.ancho, 1)}×${num(pz.alto, 1)} cm)`).join(', ')}`;
         return it.modo === 'sueltas'
           ? `${uv ? 'Stickers UV' : 'DTF'}: ${copias} ${uv ? (copias === 1 ? 'sticker' : 'stickers') : (copias === 1 ? 'estampa suelta' : 'estampas sueltas')} (${(it.piezas || []).length} ${(it.piezas || []).length === 1 ? 'diseño' : 'diseños'})`
           : `${uv ? 'Stickers UV' : 'DTF'}: lienzo ${num(it.ancho, 1)} × ${num(it.largo, 1)} cm — ${(it.piezas || []).length} ${(it.piezas || []).length === 1 ? 'diseño' : 'diseños'}, ${copias} ${copias === 1 ? 'copia' : 'copias'}`;
@@ -1045,6 +1047,8 @@ fb.addEventListener('click', async () => {
     const remerasOrig = orig ? (orig.items || []).filter((x) => !x.tipo) : [];
     const libresOrig = orig ? (orig.items || []).filter((x) => x.tipo === 'libre') : [];
     const lienzosOrig = orig ? (orig.items || []).filter((x) => x.tipo === 'dtf') : [];   // lienzos de DTF o stickers (se mantienen)
+    // Copia editable: descripción de cada diseño y precio c/u (los diseños y la ubicación no cambian)
+    const lienzosEd = lienzosOrig.map((it) => ({ ...it, piezas: (it.piezas || []).map((pz) => ({ ...pz })) }));
     const soloDtf = !!orig && !remerasOrig.length;   // sin remeras nuestras: la sección de remeras arranca apagada
     if (orig) {
       const it0 = remerasOrig[0] || {};
@@ -1064,7 +1068,13 @@ fb.addEventListener('click', async () => {
         <div class="field full"><span class="field-label">Remeras (mismo diseño para todas)</span><div id="pf-lin"></div><button type="button" class="panel-btn" id="pf-lin-add">＋ Otro talle o color</button></div>
         <div class="field full"><span class="field-label">Estampas</span><div id="pf-est"></div><button type="button" class="panel-btn" id="pf-add">＋ Agregar estampa</button></div>
         </div>
-        ${lienzosOrig.length ? `<div class="field full"><span class="field-label">Lienzos de DTF o stickers del pedido</span><ul class="order-items">${itemsResumen({ items: lienzosOrig }).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
+        ${lienzosEd.length ? `<div class="field full"><span class="field-label">DTF o stickers del pedido · podés escribir qué es cada diseño</span>
+          ${lienzosEd.map((it, a) => `<p class="field-help" style="margin:6px 0 2px">${esc(itemsResumen({ items: [lienzosOrig[a]] })[0])}</p>
+          ${(it.piezas || []).map((pz, b) => `<div class="stamp-row lz-row">
+            <span class="lz-med">${pz.cantidad || 1}× ${num(pz.ancho, 1)} × ${num(pz.alto, 1)} cm</span>
+            <label>Descripción<input type="text" data-lz="${a}.${b}" data-k="detalle" maxlength="80" value="${esc(pz.detalle || '')}" placeholder="${esc(pz.nombre ? `Ej.: logo, número… (${pz.nombre})` : 'Ej.: logo del club, número 10')}"></label>
+            ${it.modo === 'sueltas' ? `<label>Precio c/u ($)<input type="number" data-lz="${a}.${b}" data-k="precio" min="0" step="1" value="${Math.round(Number(pz.precio) || 0)}"></label>` : ''}
+          </div>`).join('')}`).join('')}</div>` : ''}
         <div class="field full"><span class="field-label">Otros trabajos (estampado en prenda del cliente, stickers UV, DTF…)</span><div id="pf-libres"></div><button type="button" class="panel-btn" id="pf-libre-add">＋ Agregar trabajo</button></div>
         <label class="field"><span class="field-label">Total ($) · ${orig ? 'el importe acordado' : 'se calcula solo, podés cambiarlo'}</span><input type="number" id="pf-total" min="0" step="100" value="${Math.round(pref.total || 0)}"></label>
         ${orig
@@ -1129,7 +1139,7 @@ fb.addEventListener('click', async () => {
         const prendas = partes.reduce((a, l) => a + l.cant, 0);
         const otros = sumaLibres(libres);
         // Lienzos de DTF o stickers que ya tenía el pedido: su precio (por pieza o por metro)
-        const lienzos = lienzosOrig.reduce((a, it) => a + (it.modo === 'sueltas'
+        const lienzos = lienzosEd.reduce((a, it) => a + (it.modo === 'sueltas'
           ? (it.piezas || []).reduce((s, pz) => s + (Number(pz.precio) || 0) * (Number(pz.cantidad) || 1), 0)
           : (Number(it.precio_metro) || 0) * (Number(it.largo) || 0) / 100), 0);
         calculado = Math.round(partes.reduce((a, l) => a + l.unit * l.cant, 0) + otros + lienzos);
@@ -1158,6 +1168,12 @@ fb.addEventListener('click', async () => {
       // Otros trabajos
       const libres = libresOrig.map((l) => ({ ...l, lista: listaLibre(l), precioManual: true }));
       const drawLibres = editorLibres($('#pf-libres', body), libres, () => recalc());
+      $$('[data-lz]', body).forEach((inp) => inp.addEventListener('input', () => {
+        const [a, b] = inp.dataset.lz.split('.').map(Number);
+        const pz = lienzosEd[a].piezas[b];
+        if (inp.dataset.k === 'precio') { pz.precio = Math.max(0, Math.round(Number(inp.value) || 0)); recalc(); }
+        else pz.detalle = inp.value.trim();
+      }));
       $('#pf-libre-add', body).addEventListener('click', () => { libres.push({ categoria: 'servicio', cantidad: 1, detalle: '', ancho: 0, alto: 0, precio: precioLibre('servicio'), lista: precioLibre('servicio') }); drawLibres(); recalc(); });
       const estBox = $('#pf-est', body);
       const rows = est.map((e) => ({ ...e }));
@@ -1191,7 +1207,7 @@ fb.addEventListener('click', async () => {
           const conRem = $('#pf-con-rem', body).checked;
           const items = [
             ...(conRem ? lineas.map((l) => ({ modelo_id: mod.value, color: l.color, talle: l.talle, cantidad: l.cantidad, estampas: rows.map((e) => ({ ...e })), lista: Math.round(unitRem[l.talle] || 0) })) : []),
-            ...lienzosOrig, ...limpiarLibres(libres),
+            ...lienzosEd, ...limpiarLibres(libres),
           ];
           if (!items.length) { toast('El pedido no tiene nada: marcá remeras o agregá un trabajo.', true); btn.disabled = false; btn.textContent = orig ? 'Guardar cambios' : 'Guardar pedido'; return; }
           if (orig) { await guardarEdicion(orig, { body, imgs, cliente, soloDtf, items }); return; }
@@ -1676,10 +1692,10 @@ fb.addEventListener('click', async () => {
       if (it.tipo === 'libre') { out.push({ cant: it.cantidad, det: textoLibre(it), imp: it.precio ? it.precio * it.cantidad : '', lista: listaLibre(it) * it.cantidad }); return; }
       if (it.tipo === 'dtf') {
         const uv = it.material === 'uv';
-        if (it.modo === 'sueltas') (it.piezas || []).forEach((pz) => out.push({ cant: pz.cantidad || 1, det: `${uv ? 'Sticker DTF UV' : 'Estampa DTF'} ${num(pz.ancho, 1)} × ${num(pz.alto, 1)} cm${pz.nombre ? ` (${pz.nombre})` : ''}`, imp: pz.precio ? pz.precio * (pz.cantidad || 1) : '', lista: (Number(pz.precio) || 0) * (pz.cantidad || 1) }));
+        if (it.modo === 'sueltas') (it.piezas || []).forEach((pz) => out.push({ cant: pz.cantidad || 1, det: pz.detalle ? `${uv ? 'Sticker DTF UV' : 'Estampa DTF'}: ${pz.detalle} (${num(pz.ancho, 1)} × ${num(pz.alto, 1)} cm)` : `${uv ? 'Sticker DTF UV' : 'Estampa DTF'} ${num(pz.ancho, 1)} × ${num(pz.alto, 1)} cm${pz.nombre ? ` (${pz.nombre})` : ''}`, imp: pz.precio ? pz.precio * (pz.cantidad || 1) : '', lista: (Number(pz.precio) || 0) * (pz.cantidad || 1) }));
         else {
           const v = Math.round((Number(it.precio_metro) || 0) * (Number(it.largo) || 0) / 100);
-          out.push({ cant: 1, det: `Lienzo de ${uv ? 'stickers UV' : 'estampas DTF'} ${num(it.ancho, 1)} × ${num(it.largo, 1)} cm (${(it.layout || []).length} ${uv ? 'stickers' : 'estampas'})`, imp: v || '', lista: v });
+          out.push({ cant: 1, det: `Lienzo de ${uv ? 'stickers UV' : 'estampas DTF'} ${num(it.ancho, 1)} × ${num(it.largo, 1)} cm (${(it.layout || []).length} ${uv ? 'stickers' : 'estampas'})${(it.piezas || []).some((pz) => pz.detalle) ? `: ${it.piezas.filter((pz) => pz.detalle).map((pz) => pz.detalle).join(', ')}` : ''}`, imp: v || '', lista: v });
         }
         return;
       }
