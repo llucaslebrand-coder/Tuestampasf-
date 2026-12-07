@@ -389,3 +389,16 @@ input.dtfm-name { padding: 6px 8px; border: 1px solid var(--line); border-radius
 .lz-row .lz-med { flex: 1 1 100%; }
 .lz-row label { flex: 1 1 90px; }
 .lz-row label:has([data-k="detalle"]) { flex: 3 1 220px; }
+
+/* Mínimos y ventas por modelo */
+.mn-box { margin-bottom: 12px; }
+.mn-box h3 { margin: 0 0 8px; font-size: 16px; }
+.mn-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mn-inline input { width: 90px; }
+.mn-inline label { display: flex; gap: 6px; align-items: center; font-weight: 600; }
+.mn-talles { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; margin-bottom: 6px; }
+.mn-talles label { display: grid; gap: 4px; font-weight: 700; font-size: 13px; }
+.mn-tbl .mn-sum td { border-top: 2px solid var(--line); }
+.mn-talles input, .mn-inline input { box-sizing: border-box; width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--line, #d6dbe5); border-radius: 10px; font: inherit; font-size: 16px; background: #fff; }
+.mn-inline input { width: 90px; }
+.mn-talles { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }

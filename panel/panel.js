@@ -2282,6 +2282,7 @@ fb.addEventListener('click', async () => {
     const totalModelo = vars.reduce((a, v) => a + v.stock, 0);
     el.innerHTML = head('Stock de remeras', 'Tocá un casillero para sumar, descontar o corregir. Con el escáner cargás el ingreso de mercadería en segundos.', `
         <button type="button" class="panel-btn primary" data-act="scan">▦ Escanear</button>
+        <button type="button" class="panel-btn" data-act="minimos">📉 Mínimos y ventas</button>
         <button type="button" class="panel-btn" data-act="hist">${showHistorial ? 'Ver stock' : 'Historial'}</button>
         <button type="button" class="panel-btn" data-act="csv">↓ Excel (CSV)</button>`) + `
       <form class="scan-manual no-print" id="stock-find" style="max-width:420px;margin:0 0 12px">
@@ -2312,12 +2313,111 @@ fb.addEventListener('click', async () => {
     }
     el.querySelector('[data-act="scan"]').addEventListener('click', openScanner);
     el.querySelector('[data-act="hist"]').addEventListener('click', () => { showHistorial = !showHistorial; refresh(); });
+    el.querySelector('[data-act="minimos"]').addEventListener('click', () => (m ? minimosForm(m.id) : toast('Primero cargá un modelo.', true)));
     el.querySelector('[data-act="csv"]').addEventListener('click', exportCsv);
     $$('.tabs button[data-m]', el).forEach((b) => b.addEventListener('click', () => { stockModelo = b.dataset.m; refresh(); }));
     $('#stock-find', el).addEventListener('submit', (e) => {
       e.preventDefault();
       const v = varianteDeCodigo($('#stock-code', el).value);
       if (v) ajusteStock(v.id); else toast('No encontré ese código.', true);
+    });
+  }
+
+  /* Remeras vendidas por variante en los últimos N días (pedidos y ventas de mostrador, descontando devoluciones) */
+  function ventasPorVariante(dias) {
+    const desde = Date.now() - dias * 864e5, out = {};
+    Store.data.movimientos.forEach((mv) => {
+      if (new Date(mv.fecha).getTime() < desde) return;
+      if (!/^(pedido|venta)/i.test(mv.motivo || '')) return;
+      out[mv.variante_id] = (out[mv.variante_id] || 0) - (Number(mv.cantidad) || 0);
+    });
+    Object.keys(out).forEach((k) => { if (out[k] < 0) out[k] = 0; });
+    return out;
+  }
+
+  /* Mínimos de todo un modelo: a todos igual, por talle, o según lo que se vende */
+  function minimosForm(modeloId) {
+    const m = modeloDe(modeloId);
+    const vars = Store.data.variantes.filter((v) => v.modelo_id === modeloId);
+    const varDe = (c, t) => vars.find((v) => v.color === c && String(v.talle) === String(t));
+    let dias = 60;
+    openModal(`Mínimos y ventas · ${m.nombre}`, `
+      <div class="box mn-box">
+        <h3>Lo que se vendió</h3>
+        <label class="field" style="max-width:220px"><span class="field-label">Período</span><select id="mn-dias"><option value="30">Últimos 30 días</option><option value="60" selected>Últimos 60 días</option><option value="90">Últimos 90 días</option><option value="180">Últimos 6 meses</option></select></label>
+        <div id="mn-ventas"></div>
+      </div>
+      <div class="box mn-box">
+        <h3>Poner el mismo mínimo a todo</h3>
+        <div class="mn-inline"><input type="number" id="mn-todos" min="0" step="1" value="1" inputmode="numeric" aria-label="Mínimo para todos los colores y talles"><button type="button" class="download" id="mn-todos-ok">Aplicar a todos los colores y talles</button></div>
+      </div>
+      <div class="box mn-box">
+        <h3>Mínimo por talle <small class="field-help">(para todos los colores)</small></h3>
+        <div class="mn-talles">${m.talles.map((t) => `<label>T${esc(t)}<input type="number" min="0" step="1" data-talle="${esc(t)}" placeholder="—" inputmode="numeric"></label>`).join('')}</div>
+        <p class="field-help">Dejá en blanco los talles que no quieras cambiar.</p>
+        <button type="button" class="panel-btn" id="mn-talle-ok">Aplicar por talle</button>
+      </div>
+      <div class="box mn-box">
+        <h3>Según lo que se vende</h3>
+        <p class="field-help">A cada color y talle le pone de mínimo lo que se vende en un mes (según el período elegido arriba), y como piso el número de acá. Así lo que más sale tiene más reserva.</p>
+        <div class="mn-inline"><label>Piso <input type="number" id="mn-piso" min="0" step="1" value="1" inputmode="numeric"></label><button type="button" class="panel-btn" id="mn-ventas-ok">Calcular y aplicar</button></div>
+        <p class="field-help" id="mn-ventas-res"></p>
+      </div>
+      <div class="row-actions"><button type="button" class="panel-btn" data-close>Cerrar</button></div>`, (body) => {
+      const sugerido = (v, piso, ventas) => Math.max(piso, Math.ceil((ventas[v.id] || 0) * 30 / dias));
+      const pintar = () => {
+        const ventas = ventasPorVariante(dias);
+        const total = vars.reduce((a, v) => a + (ventas[v.id] || 0), 0);
+        const max = Math.max(1, ...vars.map((v) => ventas[v.id] || 0));
+        const porTalle = m.talles.map((t) => vars.filter((v) => String(v.talle) === String(t)).reduce((a, v) => a + (ventas[v.id] || 0), 0));
+        $('#mn-ventas', body).innerHTML = total ? `<div class="table-wrap"><table class="tbl stock-matrix mn-tbl"><thead><tr><th>Vendidas</th>${m.talles.map((t) => `<th class="num">T${esc(t)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>
+          ${m.colores.map((c) => {
+            const fila = m.talles.map((t) => varDe(c.nombre, t));
+            const tot = fila.reduce((a, v) => a + (v ? ventas[v.id] || 0 : 0), 0);
+            return `<tr><td><span class="color-name"><i style="background:${c.hex}"></i>${esc(c.nombre)}</span></td>${fila.map((v) => { const n = v ? ventas[v.id] || 0 : 0; return `<td class="num"${n ? ` style="background:rgba(11,79,163,${(0.08 + 0.5 * n / max).toFixed(2)});${n / max > 0.6 ? 'color:#fff;' : ''}font-weight:700"` : ''} title="${v ? `mínimo actual ${v.minimo}` : ''}">${n || '·'}</td>`; }).join('')}<td class="num"><b>${tot}</b></td></tr>`;
+          }).join('')}
+          <tr class="mn-sum"><td><b>Total</b></td>${porTalle.map((n) => `<td class="num"><b>${n}</b></td>`).join('')}<td class="num"><b>${total}</b></td></tr>
+          </tbody></table></div><p class="field-help">Cuanto más oscuro, más se vende. Pasá el dedo o el mouse por un número para ver el mínimo que tiene hoy.</p>`
+          : `<p class="empty">No hay ventas de ${esc(m.nombre)} en este período. Las ventas se cuentan desde que los pedidos descuentan stock.</p>`;
+        const piso = Math.max(0, Math.round(Number($('#mn-piso', body).value) || 0));
+        const cambian = vars.filter((v) => sugerido(v, piso, ventas) !== v.minimo).length;
+        $('#mn-ventas-res', body).textContent = `Con piso ${piso}: cambiarían ${cambian} de ${vars.length} combinaciones.`;
+      };
+      // Guarda solo las variantes que cambian
+      const aplicar = async (nuevo, btn) => {
+        const cambios = vars.filter((v) => nuevo(v) != null && nuevo(v) !== v.minimo);
+        if (!cambios.length) { toast('No hay nada para cambiar.'); return; }
+        btn.disabled = true;
+        try {
+          for (const v of cambios) {
+            const cur = Store.data.variantes.find((x) => x.id === v.id) || v;
+            const n = nuevo(v);
+            await Store.save('variantes', { ...cur, minimo: n });
+            v.minimo = n;
+          }
+          toast(`Listo: ${cambios.length} ${cambios.length === 1 ? 'mínimo actualizado' : 'mínimos actualizados'}.`);
+          refresh();
+          pintar();
+        } catch (err) { toast('No se pudo guardar: ' + (err.message || err), true); }
+        btn.disabled = false;
+      };
+      $('#mn-dias', body).addEventListener('change', (e) => { dias = Number(e.target.value) || 60; pintar(); });
+      $('#mn-piso', body).addEventListener('input', pintar);
+      $('#mn-todos-ok', body).addEventListener('click', (e) => {
+        const n = Math.max(0, Math.round(Number($('#mn-todos', body).value) || 0));
+        aplicar(() => n, e.currentTarget);
+      });
+      $('#mn-talle-ok', body).addEventListener('click', (e) => {
+        const por = {};
+        $$('[data-talle]', body).forEach((i) => { if (i.value !== '') por[i.dataset.talle] = Math.max(0, Math.round(Number(i.value) || 0)); });
+        if (!Object.keys(por).length) { toast('Poné el mínimo en al menos un talle.', true); return; }
+        aplicar((v) => (por[v.talle] != null ? por[v.talle] : null), e.currentTarget);
+      });
+      $('#mn-ventas-ok', body).addEventListener('click', (e) => {
+        const ventas = ventasPorVariante(dias), piso = Math.max(0, Math.round(Number($('#mn-piso', body).value) || 0));
+        aplicar((v) => sugerido(v, piso, ventas), e.currentTarget);
+      });
+      pintar();
     });
   }
 
