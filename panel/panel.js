@@ -3388,7 +3388,7 @@ fb.addEventListener('click', async () => {
       <div class="row-actions"><button type="button" class="panel-btn" data-close>Cancelar</button><button type="button" class="download" id="mf-ok">Guardar</button></div>`, (body) => {
       const box = $('#mf-col', body);
       const draw = () => {
-        box.innerHTML = colores.map((c, i) => `<div class="stamp-row" data-i="${i}" style="grid-template-columns:44px minmax(0,1.6fr) minmax(0,1fr) 34px">
+        box.innerHTML = colores.map((c, i) => `<div class="stamp-row col-row" data-i="${i}">
           <label>Color<input type="color" data-k="hex" value="${c.hex}" style="padding:2px;height:38px"></label>
           <label>Nombre<input type="text" data-k="nombre" maxlength="24" value="${esc(c.nombre)}"></label>
           <label>Sigla<input type="text" data-k="sigla" maxlength="4" value="${esc(c.sigla)}" placeholder="NEGR"></label>

@@ -402,3 +402,12 @@ input.dtfm-name { padding: 6px 8px; border: 1px solid var(--line); border-radius
 .mn-talles input, .mn-inline input { box-sizing: border-box; width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--line, #d6dbe5); border-radius: 10px; font: inherit; font-size: 16px; background: #fff; }
 .mn-inline input { width: 90px; }
 .mn-talles { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+
+/* Colores del modelo: muestra, nombre (ancho), sigla y quitar, en una fila también en el celular */
+.stamp-row.col-row { grid-template-columns: 52px minmax(0, 1fr) 84px 34px; }
+.stamp-row.col-row label:first-child { grid-column: auto; }
+/* Inicio en el celular: las cajas no se pasan del ancho de la pantalla */
+@media (max-width: 820px) {
+  .grid-2, .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .grid-2 > *, .box { min-width: 0; }
+}
