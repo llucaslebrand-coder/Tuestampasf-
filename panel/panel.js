@@ -85,6 +85,7 @@
     people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.6 3-5.5 6-5.5s5.4 1.9 6 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.6c2.6-.3 4.8 1.4 5.5 4.9"/>',
     cart: '<path d="M3 4h2l2.4 11h11l2-8H6.3"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/>',
     orders: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4.5-4.5"/>',
     stock: '<path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 13 9 5 9-5"/><path d="m3 18 9 5 9-5" opacity=".5"/>',
     barcode: '<path d="M4 5v14M7 5v14M10 5v14M14 5v14M16 5v14M20 5v14"/>',
     quote: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M8 18h6"/>',
@@ -435,6 +436,7 @@
      ========================================================= */
   const VIEWS = [
     { id: 'inicio', label: 'Inicio', sub: 'Resumen del negocio', icon: 'home', render: renderInicio },
+    { id: 'consulta', label: 'Consulta rápida', sub: 'Qué talles hay', icon: 'search', render: renderConsulta },
     { id: 'pedidos', label: 'Pedidos', sub: 'Clientes y producción', icon: 'orders', render: renderPedidos },
     { id: 'resultados', label: 'Resultados', sub: 'Ventas y rentabilidad', icon: 'chart', render: renderResultados },
     { id: 'vendedores', label: 'Vendedores', sub: 'Links y comisiones', icon: 'people', render: renderVendedores },
@@ -720,6 +722,77 @@
     if (btn) { btn.disabled = false; btn.textContent = txt; }
   }
 
+  /* =========================================================
+     CONSULTA RÁPIDA: qué talles hay, en dos toques (para responder a un cliente)
+     ========================================================= */
+  const cq = { modelo: null, color: null, q: '' };
+  const sinTilde = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const listaY = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}` : xs[0] || '');
+  function renderConsulta(el) {
+    const modelos = Store.data.modelos;
+    if (!modelos.length) { el.innerHTML = head('Consulta rápida', 'Primero cargá un modelo en Modelos y precios.'); return; }
+    if (!cq.modelo || !modeloDe(cq.modelo)) { cq.modelo = modelos[0].id; cq.color = null; }
+    el.innerHTML = head('Consulta rápida', 'Qué talles tenés en stock, en dos toques. En verde: hay (con cuántas). En gris: no hay.') + `
+      <div class="cq">
+        <label class="cq-buscar"><span class="sr-only">Buscar</span><input type="search" id="cq-q" placeholder="🔎 Ej.: negra 4 · talle 6" value="${esc(cq.q)}" autocomplete="off" enterkeyhint="search"></label>
+        <div id="cq-filtros"></div>
+        <div id="cq-res" aria-live="polite"></div>
+        <div class="cq-acc" id="cq-acc"></div>
+      </div>`;
+    const filas = () => {
+      // Devuelve [{ m, c, talles: [{ t, n }] }] según la búsqueda o los botones
+      const out = [];
+      if (cq.q.trim()) {
+        const toks = sinTilde(cq.q).split(/\s+/).filter((x) => x && x !== 'talle' && x !== 'remera' && x !== 'remeras');
+        modelos.forEach((m) => {
+          const tallesM = m.talles.map((t) => sinTilde(t));
+          const tTal = toks.filter((k) => tallesM.includes(k.replace(/^t(?=\d)/, '')));
+          const resto = toks.filter((k) => !tTal.includes(k));
+          m.colores.forEach((c) => {
+            const texto = sinTilde(`${m.nombre} ${m.sigla || ''} ${c.nombre} ${c.sigla || ''}`);
+            if (!resto.every((k) => texto.includes(k))) return;
+            const talles = m.talles.filter((t) => !tTal.length || tTal.map((k) => k.replace(/^t(?=\d)/, '')).includes(sinTilde(t)))
+              .map((t) => { const v = Store.data.variantes.find((x) => x.modelo_id === m.id && x.color === c.nombre && String(x.talle) === String(t)); return { t, n: v ? Math.max(0, v.stock) : 0 }; });
+            out.push({ m, c, talles });
+          });
+        });
+      } else {
+        const m = modeloDe(cq.modelo);
+        m.colores.filter((c) => !cq.color || c.nombre === cq.color).forEach((c) => {
+          out.push({ m, c, talles: m.talles.map((t) => { const v = Store.data.variantes.find((x) => x.modelo_id === m.id && x.color === c.nombre && String(x.talle) === String(t)); return { t, n: v ? Math.max(0, v.stock) : 0 }; }) });
+        });
+      }
+      return out;
+    };
+    const pintar = () => {
+      const buscando = !!cq.q.trim();
+      const m = modeloDe(cq.modelo);
+      $('#cq-filtros', el).innerHTML = buscando ? '' : `
+        <div class="cq-chips" role="group" aria-label="Modelo">${modelos.map((x) => `<button type="button" class="cq-chip" data-m="${x.id}" aria-pressed="${x.id === m.id}">${esc(x.nombre)}</button>`).join('')}</div>
+        <div class="cq-chips" role="group" aria-label="Color"><button type="button" class="cq-chip" data-c="" aria-pressed="${!cq.color}">Todos los colores</button>${m.colores.map((c) => {
+          const tot = Store.data.variantes.filter((v) => v.modelo_id === m.id && v.color === c.nombre).reduce((a, v) => a + Math.max(0, v.stock), 0);
+          return `<button type="button" class="cq-chip" data-c="${esc(c.nombre)}" aria-pressed="${cq.color === c.nombre}"><i style="background:${c.hex}"></i>${esc(c.nombre)} <small>${tot}</small></button>`;
+        }).join('')}</div>`;
+      const fs = filas();
+      $('#cq-res', el).innerHTML = fs.length ? fs.map((f) => `
+        <div class="cq-fila">
+          <div class="cq-nom"><i style="background:${f.c.hex}"></i><b>${esc(f.c.nombre)}</b>${buscando || modelos.length > 1 ? ` <span>· ${esc(f.m.nombre)}</span>` : ''}</div>
+          <div class="cq-talles">${f.talles.map((x) => `<span class="cq-t ${x.n ? 'si' : 'no'}" title="${x.n ? `${x.n} en stock` : 'No hay'}"><b>T${esc(x.t)}</b><small>${x.n ? x.n : 'no hay'}</small></span>`).join('')}</div>
+        </div>`).join('') : '<p class="empty">No encontré nada con esa búsqueda. Probá con el color o el talle solo.</p>';
+      // Mensaje para el cliente: solo talles disponibles, sin cantidades
+      const lineas = fs.map((f) => { const hay = f.talles.filter((x) => x.n > 0).map((x) => x.t); return hay.length ? `• ${f.m.nombre} ${f.c.nombre}: talle${hay.length > 1 ? 's' : ''} ${listaY(hay)}` : null; }).filter(Boolean);
+      const msg = lineas.length ? `¡Hola! Esto es lo que tengo disponible:\n${lineas.join('\n')}\n\n¿Cuál te gusta? 👕` : '';
+      $('#cq-acc', el).innerHTML = lineas.length ? `<p class="field-help">Para mandarle al cliente (sin cantidades):</p><pre class="cq-msg">${esc(msg)}</pre>
+        <div class="row-actions" style="justify-content:flex-start"><a class="download" id="cq-wa" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">📲 Mandar por WhatsApp</a><button type="button" class="panel-btn" id="cq-copy">Copiar</button></div>` : '';
+      $$('[data-m]', el).forEach((b) => b.addEventListener('click', () => { cq.modelo = b.dataset.m; cq.color = null; pintar(); }));
+      $$('[data-c]', el).forEach((b) => b.addEventListener('click', () => { cq.color = b.dataset.c || null; pintar(); }));
+      const cp = $('#cq-copy', el);
+      if (cp) cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(msg); toast('Copiado: pegalo en el chat del cliente.'); } catch (e) { toast('No se pudo copiar.', true); } });
+    };
+    $('#cq-q', el).addEventListener('input', (e) => { cq.q = e.target.value; pintar(); });
+    pintar();
+  }
+
   function renderInicio(el) {
     const vars = Store.data.variantes;
     const unidades = vars.reduce((a, v) => a + Math.max(0, v.stock), 0);
@@ -732,6 +805,7 @@
     const ventasMes = Store.data.pedidos.filter((p) => p.estado === 'entregado' && fechaCierre(p).getMonth() === mes && fechaCierre(p).getFullYear() === new Date().getFullYear()).reduce((a, p) => a + Number(p.total || 0), 0);
     el.innerHTML = head('Hola 👋', 'Así está Tu Estampa SF hoy.', `
         <button type="button" class="panel-btn" data-act="scan">▦ Escanear</button>
+        <a class="panel-btn" href="#consulta">🔎 Consulta rápida</a>
         <button type="button" class="panel-btn" data-act="quote">＄ Cotizar</button>
         <button type="button" class="panel-btn primary" data-act="new">＋ Nuevo pedido</button>`) + `
       ${(() => { const d = diasSinRespaldo(); return d === null || d >= 7 ? `<div class="aviso-local aviso-respaldo" role="status"><span>💾 ${d === null ? 'Todavía no descargaste un <b>respaldo</b> de tus datos.' : `Hace <b>${d} días</b> que no descargás un respaldo.`} Hacelo una vez por semana y guardalo en Drive o en un pendrive.</span><button type="button" class="download" id="in-resp">💾 Descargar respaldo</button></div>` : ''; })()}
