@@ -6,7 +6,9 @@
    - /api/mp/webhook      → Mercado Pago avisa los pagos: se verifican y se marca el pedido.
    - /api/vendedor        → datos del vendedor de un link (nombre y stock sin números).
    - /api/vendedor/asignar → marca un pedido recién hecho de la tienda con su vendedor.
-   - Una vez por día visita la base de Supabase para que no se pause.
+   - Una vez por día visita la base de Supabase para que no se pause y,
+     si está configurado en Panel → Ajustes, guarda un respaldo de los datos
+     en la carpeta de Google Drive (a través del Apps Script del dueño).
 
    Claves (se cargan en Cloudflare → tuestampasf → Configuración →
    Variables y secretos, NUNCA en el código):
@@ -211,6 +213,49 @@ async function visitarBase() {
   return res.status;
 }
 
+/* ---------- Respaldo diario de los datos a Google Drive ---------- */
+const TABLAS = ['modelos', 'variantes', 'movimientos', 'pedidos', 'config'];
+async function respaldoDrive(env) {
+  if (!env.SUPABASE_SECRET_KEY) return 'sin clave secreta';
+  const h = sbHeaders(env);
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/config?clave=eq.drive&select=valor`, { headers: h });
+  const drive = r.ok ? ((await r.json())[0] || {}).valor : null;
+  if (!drive || !drive.url || !drive.token) return 'Drive sin configurar';
+  const data = {};
+  for (const t of TABLAS) {
+    // De a 1000 filas (es lo máximo que devuelve Supabase por consulta)
+    const filas = [];
+    for (let desde = 0; ; desde += 1000) {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/${t}?select=*&order=${t === 'config' ? 'clave' : 'id'}&offset=${desde}&limit=1000`, { headers: h });
+      if (!res.ok) throw new Error(`Supabase ${t} ${res.status}`);
+      const parte = await res.json();
+      filas.push(...parte);
+      if (parte.length < 1000) break;
+    }
+    data[t] = t === 'config' ? Object.fromEntries(filas.filter((x) => x.clave !== 'drive').map((x) => [x.clave, x.valor])) : filas;
+  }
+  const fecha = new Date().toISOString();
+  const texto = JSON.stringify({ app: 'tuestampa-panel', version: 2, fecha, origen: 'automatico', data });
+  const bytes = new TextEncoder().encode(texto);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  const res = await fetch(drive.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ clave: drive.token, nombre: `respaldo-datos-${fecha.slice(0, 10)}.json`, tipo: 'application/json', base64: btoa(bin) }),
+    redirect: 'follow',
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!out.ok) throw new Error('Drive respondió: ' + (out.error || res.status));
+  // Deja anotado el último respaldo automático (lo muestra el panel)
+  await fetch(`${SUPABASE_URL}/rest/v1/config`, {
+    method: 'POST',
+    headers: { ...h, Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ clave: 'respaldo_auto', valor: { ultimo: fecha, ok: true } }),
+  });
+  return 'respaldo en Drive ok';
+}
+
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
@@ -231,5 +276,6 @@ export default {
   // Visita diaria (ver "triggers" en wrangler.jsonc)
   async scheduled(event, env, ctx) {
     ctx.waitUntil(visitarBase().then((s) => console.log('Visita diaria a Supabase:', s)));
+    ctx.waitUntil(respaldoDrive(env).then((s) => console.log('Respaldo:', s)).catch((e) => console.log('Respaldo falló:', e.message)));
   },
 };

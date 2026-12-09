@@ -686,7 +686,109 @@
   }
   const respaldoCfg = () => Store.data.config.respaldo || {};
   const diasSinRespaldo = () => { const u = respaldoCfg().ultimo; return u ? Math.floor((Date.now() - new Date(u).getTime()) / 864e5) : null; };
-  async function respaldoCompleto(btn) {
+  /* ---------- Respaldo en Google Drive (Apps Script del dueño) ---------- */
+  const driveCfg = () => Store.data.config.drive || {};
+  const carpetaDeLink = (t) => { const m = String(t || '').match(/folders\/([\w-]{10,})/) || String(t || '').match(/^([\w-]{20,})$/); return m ? m[1] : ''; };
+  function codigoAppsScript(carpeta, token) {
+    return `// Respaldo de Tu Estampa SF en Google Drive
+// Guarda en tu carpeta los respaldos que manda la app y borra los de más de 60 días.
+const CARPETA = '${carpeta}';
+const CLAVE = '${token}';
+const GUARDAR_DIAS = 60;
+
+function doPost(e) {
+  try {
+    const d = JSON.parse(e.postData.contents);
+    if (d.clave !== CLAVE) return salida({ ok: false, error: 'clave incorrecta' });
+    const carpeta = DriveApp.getFolderById(CARPETA);
+    if (d.prueba) return salida({ ok: true, carpeta: carpeta.getName() });
+    const blob = Utilities.newBlob(Utilities.base64Decode(d.base64), d.tipo || 'application/octet-stream', d.nombre);
+    const viejos = carpeta.getFilesByName(d.nombre);
+    while (viejos.hasNext()) viejos.next().setTrashed(true);
+    carpeta.createFile(blob);
+    limpiar(carpeta);
+    return salida({ ok: true });
+  } catch (err) {
+    return salida({ ok: false, error: String(err) });
+  }
+}
+
+function limpiar(carpeta) {
+  const limite = Date.now() - GUARDAR_DIAS * 864e5;
+  const it = carpeta.getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    if (/^respaldo-/.test(f.getName()) && f.getDateCreated().getTime() < limite) f.setTrashed(true);
+  }
+}
+
+function salida(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Ejecutá esta función una vez para darle permiso a tu Drive
+function autorizar() {
+  Logger.log('Carpeta: ' + DriveApp.getFolderById(CARPETA).getName());
+}
+`;
+  }
+  const aBase64 = async (blob) => { const u8 = new Uint8Array(await blob.arrayBuffer()); let b = ''; for (let i = 0; i < u8.length; i += 0x8000) b += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(b); };
+  async function enviarADrive(nombre, blob, tipo) {
+    const d = driveCfg();
+    if (!d.url || !d.token) throw new Error('Primero configurá Google Drive en Ajustes.');
+    const res = await fetch(d.url, { method: 'POST', body: JSON.stringify({ clave: d.token, nombre, tipo, base64: await aBase64(blob) }) });
+    const out = await res.json().catch(() => ({}));
+    if (!out.ok) throw new Error(out.error || `Drive no respondió (${res.status})`);
+  }
+
+  function driveForm() {
+    const d = driveCfg();
+    // La clave se crea una sola vez (y queda guardada aunque cierres la ventana a mitad de camino)
+    const token = d.token || localStorage.getItem('te_drive_token') || Array.from(crypto.getRandomValues(new Uint8Array(18)), (x) => x.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem('te_drive_token', token);
+    let carpeta = d.carpeta || '11qNjqR45SC8QHdcoopx37aeRBjKKIiBq';
+    openModal('Respaldo automático en Google Drive', `
+      <ol class="drv-pasos">
+        <li><b>Carpeta de Drive.</b> Pegá el link de la carpeta donde querés los respaldos.
+          <input type="url" id="drv-carpeta" value="https://drive.google.com/drive/folders/${esc(carpeta)}"></li>
+        <li><b>Copiá el programa.</b> <button type="button" class="panel-btn" id="drv-copiar">📋 Copiar el código</button>
+          <details><summary>Ver el código</summary><pre class="cq-msg drv-code" id="drv-code"></pre></details></li>
+        <li><b>Pegalo en Google.</b> Entrá a <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> con la misma cuenta de Google de la carpeta. Se abre un proyecto nuevo: borrá lo que tiene, pegá el código y guardá (💾).</li>
+        <li><b>Dale permiso.</b> Arriba, en el menú de funciones, elegí <b>autorizar</b> y tocá <b>▷ Ejecutar</b>. Google te pide permiso: elegí tu cuenta → <i>Configuración avanzada</i> → <i>Ir a … (no seguro)</i> → <b>Permitir</b>. Es tu propio programa.</li>
+        <li><b>Publicalo.</b> Arriba a la derecha: <b>Implementar → Nueva implementación</b> → en el engranaje elegí <b>Aplicación web</b> → «Ejecutar como»: <b>Yo</b> · «Quién tiene acceso»: <b>Cualquier usuario</b> → <b>Implementar</b>. Copiá la <b>URL de la aplicación web</b>.</li>
+        <li><b>Pegá esa URL acá.</b>
+          <input type="url" id="drv-url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(d.url || '')}"></li>
+      </ol>
+      <p class="field-help">«Cualquier usuario» no le da acceso a tu Drive a nadie: el programa solo acepta archivos que traigan la clave secreta que tiene adentro.</p>
+      <div class="row-actions"><button type="button" class="panel-btn" data-close>Cancelar</button><button type="button" class="download" id="drv-ok">Probar y guardar</button></div>`, (body) => {
+      const pintar = () => { $('#drv-code', body).textContent = codigoAppsScript(carpeta, token); };
+      $('#drv-carpeta', body).addEventListener('input', (e) => { const c = carpetaDeLink(e.target.value); if (c) { carpeta = c; pintar(); } });
+      $('#drv-copiar', body).addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(codigoAppsScript(carpeta, token)); toast('Código copiado: pegalo en script.google.com.'); }
+        catch (e) { body.querySelector('details').open = true; toast('No pude copiar: seleccioná el código y copialo a mano.', true); }
+      });
+      $('#drv-ok', body).addEventListener('click', async (e) => {
+        const url = $('#drv-url', body).value.trim();
+        if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec/.test(url)) { toast('Pegá la URL de la aplicación web (termina en /exec).', true); return; }
+        const b = e.currentTarget; b.disabled = true; b.textContent = 'Probando…';
+        try {
+          const res = await fetch(url, { method: 'POST', body: JSON.stringify({ clave: token, prueba: true }) });
+          const out = await res.json();
+          if (!out.ok) throw new Error(out.error || 'sin respuesta');
+          await Store.setConfig('drive', { url, token, carpeta });
+          closeModal();
+          toast(`¡Listo! Los respaldos se guardan en «${out.carpeta}».`);
+          refresh();
+        } catch (err) {
+          toast('No pude conectar: ' + (err.message || err) + '. Revisá los pasos 4 y 5.', true);
+          b.disabled = false; b.textContent = 'Probar y guardar';
+        }
+      });
+      pintar();
+    });
+  }
+
+  async function respaldoCompleto(btn, aDrive = false) {
     const txt = btn ? btn.textContent : '';
     const paso = (t) => { if (btn) btn.textContent = t; };
     if (btn) btn.disabled = true;
@@ -712,10 +814,12 @@
       }
       archivos.push({ nombre: 'LEEME.txt', datos: enc.encode(`Respaldo de Tu Estampa SF - ${new Date().toLocaleString('es-AR')}\r\n\r\ndatos.json: modelos, stock, movimientos, pedidos, recibos, presupuestos, cotizador y ajustes.\r\nimagenes/: los diseños de cada pedido (${ok} imágenes).\r\n\r\nPara restaurar: Panel > Ajustes > Restaurar copia, y elegí este .zip (o el datos.json).\r\nGuardá este archivo fuera de la PC: Google Drive, un pendrive o mandatelo por mail.\r\n`) });
       paso('Armando el archivo…');
-      downloadBlob(armarZip(archivos), `respaldo-tuestampa-${fecha.slice(0, 10)}.zip`);
+      const zip = armarZip(archivos), nombreZip = `respaldo-completo-${fecha.slice(0, 10)}.zip`;
+      if (aDrive && zip.size < 35e6) { paso('Subiendo a Google Drive…'); await enviarADrive(nombreZip, zip, 'application/zip'); }
+      else { if (aDrive) toast('El respaldo es muy grande para mandarlo a Drive: se descarga y lo subís a mano.', true); downloadBlob(zip, nombreZip); }
       await Store.setConfig('respaldo', { ultimo: fecha, imagenes: ok });
       document.querySelectorAll('.aviso-respaldo').forEach((a) => a.remove());
-      toast(`Respaldo descargado: datos + ${ok} ${ok === 1 ? 'imagen' : 'imágenes'}${fallas ? ` (${fallas} no se pudieron bajar)` : ''}. Guardalo en Drive o en un pendrive.`);
+      toast(`Respaldo ${aDrive && zip.size < 35e6 ? 'guardado en tu Google Drive' : 'descargado'}: datos + ${ok} ${ok === 1 ? 'imagen' : 'imágenes'}${fallas ? ` (${fallas} no se pudieron bajar)` : ''}.${aDrive && zip.size < 35e6 ? '' : ' Guardalo en Drive o en un pendrive.'}`);
     } catch (err) {
       toast('No se pudo armar el respaldo: ' + (err.message || err), true);
     }
@@ -3698,6 +3802,17 @@ fb.addEventListener('click', async () => {
             <button type="button" class="panel-btn" id="aj-exp">↓ Solo los datos (.json)</button>
             <label class="panel-btn" style="cursor:pointer">⇪ Restaurar copia<input type="file" id="aj-imp" accept="application/json,application/zip,.zip,.json" hidden></label>
           </div>
+          <h2 style="margin-top:18px">☁ Respaldo automático en Google Drive</h2>
+          ${(() => { const d = driveCfg(), au = Store.data.config.respaldo_auto; return d.url ? `
+            <p>✅ Conectado. <b>Todos los días</b> se guarda solo un respaldo de los datos en tu carpeta de Drive (los de más de 60 días se borran solos).${au && au.ultimo ? ` Último automático: ${fmtDate(au.ultimo)}.` : ' El primero se guarda mañana a las 9:17.'}</p>
+            <div class="row-actions" style="justify-content:flex-start">
+              <button type="button" class="download" id="aj-drive-ya">☁ Guardar respaldo completo en Drive ahora</button>
+              <button type="button" class="panel-btn" id="aj-drive-probar">Probar conexión</button>
+              <button type="button" class="panel-btn" id="aj-drive-cambiar">Cambiar configuración</button>
+            </div>
+            <p class="field-help">El automático guarda los datos. El botón «ahora» guarda también las imágenes de los pedidos.</p>` : `
+            <p>Una vez configurado, la app guarda sola un respaldo diario en tu carpeta de Drive. Se hace una sola vez y lleva unos 5 minutos.</p>
+            <button type="button" class="download" id="aj-drive-conf">☁ Configurar Google Drive</button>`; })()}
           <h2 style="margin-top:18px">🧹 Empezar de cero</h2>
           <p>Borra <b>todos los pedidos</b> (con sus imágenes), el historial de movimientos y deja <b>el stock de todo en 0</b>. Los modelos, códigos de barra, precios y ajustes quedan igual. Antes de borrar se descarga una copia por las dudas.</p>
           <div class="row-actions" style="justify-content:flex-start">
@@ -3793,6 +3908,21 @@ fb.addEventListener('click', async () => {
       } catch (err) { toast('No se pudo subir: ' + err.message, true); up.disabled = false; }
     });
     $('#aj-resp', el).addEventListener('click', (e) => respaldoCompleto(e.currentTarget));
+    const dc = $('#aj-drive-conf', el) || $('#aj-drive-cambiar', el);
+    if (dc) dc.addEventListener('click', driveForm);
+    const dy = $('#aj-drive-ya', el);
+    if (dy) dy.addEventListener('click', (e) => respaldoCompleto(e.currentTarget, true));
+    const dp = $('#aj-drive-probar', el);
+    if (dp) dp.addEventListener('click', async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try {
+        const d = driveCfg();
+        const res = await fetch(d.url, { method: 'POST', body: JSON.stringify({ clave: d.token, prueba: true }) });
+        const out = await res.json();
+        toast(out.ok ? `Conexión OK: guarda en la carpeta «${out.carpeta}».` : 'Drive respondió: ' + out.error, !out.ok);
+      } catch (err) { toast('No conecta con Drive: revisá que el Apps Script esté implementado con acceso «Cualquier usuario».', true); }
+      b.disabled = false;
+    });
     $('#aj-exp', el).addEventListener('click', () => {
       const blob = new Blob([JSON.stringify({ app: 'tuestampa-panel', version: 1, fecha: new Date().toISOString(), data: Store.data }, null, 1)], { type: 'application/json' });
       downloadBlob(blob, `copia-tuestampa-${new Date().toISOString().slice(0, 10)}.json`);
