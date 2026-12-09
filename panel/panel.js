@@ -3717,6 +3717,35 @@ fb.addEventListener('click', async () => {
     $('#logout-btn').hidden = Store.mode !== 'cloud';
   }
 
+  // Vuelve a intentar la nube: borra "seguir en modo local" y "desconectar" de este navegador
+  function volverALaNube() {
+    sessionStorage.removeItem('te_force_local');
+    try { const c = JSON.parse(localStorage.getItem(LS_CONN) || 'null'); if (c && c.off) localStorage.removeItem(LS_CONN); } catch (e) { localStorage.removeItem(LS_CONN); }
+  }
+  // Enlace .../panel/?nube=1 → fuerza la conexión a la nube
+  if (new URLSearchParams(location.search).has('nube')) {
+    volverALaNube();
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
+
+  /* Aviso fijo cuando el panel abre en modo local pero hay una nube configurada */
+  function avisoModoLocal() {
+    let a = document.getElementById('aviso-local');
+    const t = window.TIENDA_CONFIG || {};
+    const hayNube = !!(t.supabaseUrl && t.supabaseKey);
+    if (Store.mode !== 'local' || !hayNube) { if (a) a.remove(); return; }
+    if (a) return;
+    a = document.createElement('div');
+    a.id = 'aviso-local';
+    a.className = 'aviso-local';
+    a.setAttribute('role', 'alert');
+    a.innerHTML = `<span>⚠ Estás en <b>modo local</b>: ves datos guardados solo en este navegador, no los de la nube (los del celular).</span>
+      <button type="button" class="download" id="aviso-local-btn">Conectar a la nube</button>`;
+    const main = document.getElementById('contenido');
+    main.parentNode.insertBefore(a, main);
+    a.querySelector('button').addEventListener('click', () => { volverALaNube(); location.reload(); });
+  }
+
   async function start() {
     let res;
     try {
@@ -3732,6 +3761,7 @@ fb.addEventListener('click', async () => {
     if (res === 'login') { showLogin(); return; }
     $('#login').hidden = true;
     setSync();
+    avisoModoLocal();
     try { await limpiarSinSena(); } catch (e) { console.warn(e); }
     go((location.hash || '#inicio').slice(1));
   }
