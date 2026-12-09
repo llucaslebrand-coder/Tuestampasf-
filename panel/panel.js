@@ -2704,7 +2704,7 @@ fb.addEventListener('click', async () => {
       const c = pos % H.cols, r = Math.floor(pos / H.cols);
       const x = H.left + c * (H.w + H.gapX) + Number(cfg.ajusteX || 0);
       const y = H.top + r * (H.h + H.gapY) + Number(cfg.ajusteY || 0);
-      (pages[p] = pages[p] || []).push(...dibujoEtiqueta(v, m, x, y, H.w, H.h, { ...cfg, bordes: cfg.bordes || H.bordes }));
+      (pages[p] = pages[p] || []).push(...dibujoEtiqueta(v, modeloDe(v.modelo_id) || m, x, y, H.w, H.h, { ...cfg, bordes: cfg.bordes || H.bordes }));
     });
     return pages;
   }
@@ -3022,16 +3022,23 @@ fb.addEventListener('click', async () => {
   async function renderEtiquetasTipo(el) {
     if (lbl.tipo === 'cuello') return renderCuello(el);
     const modelos = Store.data.modelos;
-    if (!lbl.modelo || !modeloDe(lbl.modelo)) { lbl.modelo = modelos[0] && modelos[0].id; lbl.colores = null; lbl.talles = null; }
-    const m = modeloDe(lbl.modelo);
+    const TODOS = lbl.modelo === '__todos';   // todos los modelos seguidos en las mismas hojas
+    if (!TODOS && (!lbl.modelo || !modeloDe(lbl.modelo))) { lbl.modelo = modelos[0] && modelos[0].id; lbl.colores = null; lbl.talles = null; }
+    const m = TODOS ? modelos[0] : modeloDe(lbl.modelo);
     if (!m) { el.innerHTML = head('Códigos de barra', 'Primero creá un modelo.'); return; }
-    if (!lbl.colores) lbl.colores = m.colores.map((c) => c.nombre);
-    if (!lbl.talles) lbl.talles = m.talles.slice();
+    if (!TODOS && !lbl.colores) lbl.colores = m.colores.map((c) => c.nombre);
+    if (!TODOS && !lbl.talles) lbl.talles = m.talles.slice();
     if (!HOJAS[lbl.hoja]) lbl.hoja = 'a4-24';
-    // Orden: por color y talle, como en el catálogo
+    // Orden: por modelo, color y talle, como en el catálogo
+    const ordenV = (a, b) => {
+      const ma = modeloDe(a.modelo_id), mb = modeloDe(b.modelo_id);
+      return modelos.indexOf(ma) - modelos.indexOf(mb)
+        || ma.colores.findIndex((c) => c.nombre === a.color) - ma.colores.findIndex((c) => c.nombre === b.color)
+        || ma.talles.indexOf(a.talle) - ma.talles.indexOf(b.talle);
+    };
     const vars = Store.data.variantes
-      .filter((v) => v.modelo_id === m.id && lbl.colores.includes(v.color) && lbl.talles.includes(v.talle))
-      .sort((a, b) => m.colores.findIndex((c) => c.nombre === a.color) - m.colores.findIndex((c) => c.nombre === b.color) || m.talles.indexOf(a.talle) - m.talles.indexOf(b.talle));
+      .filter((v) => (TODOS ? !!modeloDe(v.modelo_id) : v.modelo_id === m.id && lbl.colores.includes(v.color) && lbl.talles.includes(v.talle)))
+      .sort(ordenV);
     const lista = [];
     vars.forEach((v) => { const n = lbl.porStock ? Math.max(0, v.stock) : lbl.copias; for (let i = 0; i < n; i++) lista.push(v); });
     const H = HOJAS[lbl.hoja];
@@ -3043,10 +3050,10 @@ fb.addEventListener('click', async () => {
         <div class="lbl-controls">
           <section class="box"><h2>Qué etiquetas</h2>
             <div class="form-grid">
-              <label class="field"><span class="field-label">Modelo</span><select id="lb-mod">${modelos.map((x) => `<option value="${x.id}" ${x.id === m.id ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
+              <label class="field"><span class="field-label">Modelo</span><select id="lb-mod"><option value="__todos" ${TODOS ? 'selected' : ''}>Todos los modelos juntos</option>${modelos.map((x) => `<option value="${x.id}" ${!TODOS && x.id === m.id ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
               <label class="field"><span class="field-label">Copias de cada una</span><input type="number" id="lb-cop" min="1" max="50" value="${lbl.copias}" ${lbl.porStock ? 'disabled' : ''}></label>
-              <div class="field full"><span class="field-label">Colores</span><div class="chip-list" id="lb-col">${m.colores.map((c) => `<button type="button" aria-pressed="${lbl.colores.includes(c.nombre)}" data-c="${esc(c.nombre)}"><span class="color-name"><i style="background:${c.hex}"></i>${esc(c.nombre)}</span></button>`).join('')}</div></div>
-              <div class="field full"><span class="field-label">Talles</span><div class="chip-list" id="lb-tal">${m.talles.map((t) => `<button type="button" aria-pressed="${lbl.talles.includes(t)}" data-t="${esc(t)}">T${esc(t)}</button>`).join('')}</div></div>
+              ${TODOS ? `<p class="field-help full">Van todos los modelos, colores y talles seguidos, sin dejar hojas a medias. ${lbl.porStock ? 'Sale una etiqueta por cada remera en stock.' : ''}</p>` : `<div class="field full"><span class="field-label">Colores</span><div class="chip-list" id="lb-col">${m.colores.map((c) => `<button type="button" aria-pressed="${lbl.colores.includes(c.nombre)}" data-c="${esc(c.nombre)}"><span class="color-name"><i style="background:${c.hex}"></i>${esc(c.nombre)}</span></button>`).join('')}</div></div>
+              <div class="field full"><span class="field-label">Talles</span><div class="chip-list" id="lb-tal">${m.talles.map((t) => `<button type="button" aria-pressed="${lbl.talles.includes(t)}" data-t="${esc(t)}">T${esc(t)}</button>`).join('')}</div></div>`}
               <label class="check full"><input type="checkbox" id="lb-stock" ${lbl.porStock ? 'checked' : ''}> Una etiqueta por cada remera en stock</label>
             </div>
           </section>
@@ -3120,7 +3127,7 @@ fb.addEventListener('click', async () => {
     $$('.seg [data-tipo]', el).forEach((b) => b.addEventListener('click', () => { lbl.tipo = b.dataset.tipo; guardarLbl(); refresh(); }));
     $('#lb-pdf', el).addEventListener('click', () => {
       const blob = pdfEtiquetas(pages, logo);
-      downloadBlob(blob, `etiquetas-${m.sigla || 'remeras'}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      downloadBlob(blob, `etiquetas-${TODOS ? 'todas' : m.sigla || 'remeras'}-${new Date().toISOString().slice(0, 10)}.pdf`);
       toast('PDF listo. Imprimilo al 100 % en hoja A4.');
     });
   }
