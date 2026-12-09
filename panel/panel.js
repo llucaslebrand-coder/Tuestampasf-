@@ -640,6 +640,86 @@
     });
   }
 
+  /* =========================================================
+     RESPALDO COMPLETO: datos + imágenes de los pedidos en un .zip
+     ========================================================= */
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = (u8) => { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  // ZIP "store" (sin compresión: las imágenes ya vienen comprimidas). archivos: [{ nombre, datos: Uint8Array }]
+  function armarZip(archivos) {
+    const enc = new TextEncoder(), partes = [], central = [];
+    let off = 0;
+    const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xffff, dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xffff;
+    archivos.forEach((a) => {
+      const nom = enc.encode(a.nombre), crc = crc32(a.datos), n = a.datos.length;
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+      h.setUint16(10, dt, true); h.setUint16(12, dd, true); h.setUint32(14, crc, true); h.setUint32(18, n, true); h.setUint32(22, n, true);
+      h.setUint16(26, nom.length, true); h.setUint16(28, 0, true);
+      partes.push(new Uint8Array(h.buffer), nom, a.datos);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+      c.setUint16(12, dt, true); c.setUint16(14, dd, true); c.setUint32(16, crc, true); c.setUint32(20, n, true); c.setUint32(24, n, true);
+      c.setUint16(28, nom.length, true); c.setUint32(42, off, true);
+      central.push(new Uint8Array(c.buffer), nom);
+      off += 30 + nom.length + n;
+    });
+    const tamC = central.reduce((a, x) => a + x.length, 0);
+    const fin = new DataView(new ArrayBuffer(22));
+    fin.setUint32(0, 0x06054b50, true); fin.setUint16(8, archivos.length, true); fin.setUint16(10, archivos.length, true);
+    fin.setUint32(12, tamC, true); fin.setUint32(16, off, true);
+    return new Blob([...partes, ...central, new Uint8Array(fin.buffer)], { type: 'application/zip' });
+  }
+  // Lee un archivo de un ZIP hecho por armarZip (sin compresión)
+  function leerDeZip(buf, nombre) {
+    const u8 = new Uint8Array(buf), dv = new DataView(buf), dec = new TextDecoder();
+    let i = 0;
+    while (i + 30 <= u8.length && dv.getUint32(i, true) === 0x04034b50) {
+      const met = dv.getUint16(i + 8, true), tam = dv.getUint32(i + 18, true), ln = dv.getUint16(i + 26, true), le = dv.getUint16(i + 28, true);
+      const nom = dec.decode(u8.subarray(i + 30, i + 30 + ln)), ini = i + 30 + ln + le;
+      if (nom === nombre) { if (met !== 0) throw new Error('El zip está comprimido: descomprimilo y elegí el archivo datos.json.'); return dec.decode(u8.subarray(ini, ini + tam)); }
+      i = ini + tam;
+    }
+    return null;
+  }
+  const respaldoCfg = () => Store.data.config.respaldo || {};
+  const diasSinRespaldo = () => { const u = respaldoCfg().ultimo; return u ? Math.floor((Date.now() - new Date(u).getTime()) / 864e5) : null; };
+  async function respaldoCompleto(btn) {
+    const txt = btn ? btn.textContent : '';
+    const paso = (t) => { if (btn) btn.textContent = t; };
+    if (btn) btn.disabled = true;
+    try {
+      const enc = new TextEncoder(), archivos = [];
+      const fecha = new Date().toISOString();
+      archivos.push({ nombre: 'datos.json', datos: enc.encode(JSON.stringify({ app: 'tuestampa-panel', version: 2, fecha, data: Store.data }, null, 1)) });
+      // Imágenes de los pedidos (diseños de los clientes)
+      const imgs = [];
+      Store.data.pedidos.forEach((p) => (p.imagenes || []).forEach((im) => imgs.push({ p, im })));
+      let ok = 0, fallas = 0;
+      for (let k = 0; k < imgs.length; k++) {
+        paso(`Bajando imágenes ${k + 1} de ${imgs.length}…`);
+        const { p, im } = imgs[k];
+        try {
+          const b = await Store.imageBlob(im.ref);
+          if (!b) { fallas++; continue; }
+          const limpio = String(im.name || 'imagen').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 80);
+          const cli = String(p.cliente || '').replace(/[^\wáéíóúñÁÉÍÓÚÑ]+/g, '-').slice(0, 30);
+          archivos.push({ nombre: `imagenes/pedido-${p.numero || String(p.id).slice(0, 6)}-${cli}/${String(k + 1).padStart(3, '0')}-${limpio}`, datos: new Uint8Array(await b.arrayBuffer()) });
+          ok++;
+        } catch (e) { fallas++; }
+      }
+      archivos.push({ nombre: 'LEEME.txt', datos: enc.encode(`Respaldo de Tu Estampa SF - ${new Date().toLocaleString('es-AR')}\r\n\r\ndatos.json: modelos, stock, movimientos, pedidos, recibos, presupuestos, cotizador y ajustes.\r\nimagenes/: los diseños de cada pedido (${ok} imágenes).\r\n\r\nPara restaurar: Panel > Ajustes > Restaurar copia, y elegí este .zip (o el datos.json).\r\nGuardá este archivo fuera de la PC: Google Drive, un pendrive o mandatelo por mail.\r\n`) });
+      paso('Armando el archivo…');
+      downloadBlob(armarZip(archivos), `respaldo-tuestampa-${fecha.slice(0, 10)}.zip`);
+      await Store.setConfig('respaldo', { ultimo: fecha, imagenes: ok });
+      document.querySelectorAll('.aviso-respaldo').forEach((a) => a.remove());
+      toast(`Respaldo descargado: datos + ${ok} ${ok === 1 ? 'imagen' : 'imágenes'}${fallas ? ` (${fallas} no se pudieron bajar)` : ''}. Guardalo en Drive o en un pendrive.`);
+    } catch (err) {
+      toast('No se pudo armar el respaldo: ' + (err.message || err), true);
+    }
+    if (btn) { btn.disabled = false; btn.textContent = txt; }
+  }
+
   function renderInicio(el) {
     const vars = Store.data.variantes;
     const unidades = vars.reduce((a, v) => a + Math.max(0, v.stock), 0);
@@ -654,6 +734,7 @@
         <button type="button" class="panel-btn" data-act="scan">▦ Escanear</button>
         <button type="button" class="panel-btn" data-act="quote">＄ Cotizar</button>
         <button type="button" class="panel-btn primary" data-act="new">＋ Nuevo pedido</button>`) + `
+      ${(() => { const d = diasSinRespaldo(); return d === null || d >= 7 ? `<div class="aviso-local aviso-respaldo" role="status"><span>💾 ${d === null ? 'Todavía no descargaste un <b>respaldo</b> de tus datos.' : `Hace <b>${d} días</b> que no descargás un respaldo.`} Hacelo una vez por semana y guardalo en Drive o en un pendrive.</span><button type="button" class="download" id="in-resp">💾 Descargar respaldo</button></div>` : ''; })()}
       <div class="stats">
         <div class="stat"><small>Pedidos activos</small><strong>${activos.length}</strong><span>${activos.filter((p) => p.estado === 'nuevo').length} nuevos · ${esperandoSena().length} esperando seña</span></div>
         <div class="stat"><small>Remeras en stock</small><strong>${unidades}</strong><span>${vars.length} combinaciones</span></div>
@@ -677,6 +758,8 @@
           <p>Ventas entregadas este mes: <b>${money(ventasMes)}</b> · <a href="#resultados">Ver resultados</a></p>
         </section>
       </div>`;
+    const ir = el.querySelector('#in-resp');
+    if (ir) ir.addEventListener('click', (e) => respaldoCompleto(e.currentTarget));
     el.querySelector('[data-act="scan"]').addEventListener('click', openScanner);
     el.querySelector('[data-act="quote"]').addEventListener('click', () => { location.hash = 'cotizador'; });
     el.querySelector('[data-act="new"]').addEventListener('click', () => pedidoForm());
@@ -3532,13 +3615,14 @@ fb.addEventListener('click', async () => {
               <li>En <b>Project Settings → API</b> copiá la <b>Project URL</b> y la clave <b>anon public</b>, y pegalas acá arriba.</li>
             </ol>
           </details>
-          ${cloud && localStorage.getItem(LS_DATA) ? '<button type="button" class="panel-btn" id="aj-up">⇪ Subir a la nube los datos que cargué en modo local</button>' : ''}
         </section>
         <section class="box"><h2>💾 Copia de seguridad</h2>
-          <p>Descargá todos tus datos (modelos, stock, movimientos, pedidos y cotizador) en un archivo. Las imágenes de los pedidos no se incluyen.</p>
+          <p>El <b>respaldo completo</b> baja en un solo archivo .zip todos tus datos (modelos, stock, pedidos, pagos, recibos, presupuestos, cotizador y ajustes) <b>y las imágenes de los pedidos</b>. Hacelo una vez por semana y guardalo fuera de la PC (Google Drive, pendrive o mail).</p>
+          <p class="field-help">${diasSinRespaldo() === null ? 'Todavía no hiciste ningún respaldo.' : `Último respaldo: ${fmtDate(respaldoCfg().ultimo)} (hace ${diasSinRespaldo()} ${diasSinRespaldo() === 1 ? 'día' : 'días'}).`}</p>
           <div class="row-actions" style="justify-content:flex-start">
-            <button type="button" class="panel-btn" id="aj-exp">↓ Descargar copia</button>
-            <label class="panel-btn" style="cursor:pointer">⇪ Restaurar copia<input type="file" id="aj-imp" accept="application/json" hidden></label>
+            <button type="button" class="download" id="aj-resp">💾 Descargar respaldo completo</button>
+            <button type="button" class="panel-btn" id="aj-exp">↓ Solo los datos (.json)</button>
+            <label class="panel-btn" style="cursor:pointer">⇪ Restaurar copia<input type="file" id="aj-imp" accept="application/json,application/zip,.zip,.json" hidden></label>
           </div>
           <h2 style="margin-top:18px">🧹 Empezar de cero</h2>
           <p>Borra <b>todos los pedidos</b> (con sus imágenes), el historial de movimientos y deja <b>el stock de todo en 0</b>. Los modelos, códigos de barra, precios y ajustes quedan igual. Antes de borrar se descarga una copia por las dudas.</p>
@@ -3634,6 +3718,7 @@ fb.addEventListener('click', async () => {
         refresh();
       } catch (err) { toast('No se pudo subir: ' + err.message, true); up.disabled = false; }
     });
+    $('#aj-resp', el).addEventListener('click', (e) => respaldoCompleto(e.currentTarget));
     $('#aj-exp', el).addEventListener('click', () => {
       const blob = new Blob([JSON.stringify({ app: 'tuestampa-panel', version: 1, fecha: new Date().toISOString(), data: Store.data }, null, 1)], { type: 'application/json' });
       downloadBlob(blob, `copia-tuestampa-${new Date().toISOString().slice(0, 10)}.json`);
@@ -3701,8 +3786,11 @@ fb.addEventListener('click', async () => {
       const f = e.target.files[0];
       if (!f) return;
       try {
-        const j = JSON.parse(await f.text());
+        const texto = /\.zip$/i.test(f.name) ? leerDeZip(await f.arrayBuffer(), 'datos.json') : await f.text();
+        if (!texto) throw new Error('El zip no tiene datos.json.');
+        const j = JSON.parse(texto);
         if (j.app !== 'tuestampa-panel') throw new Error('No es una copia del panel.');
+        if (!confirm(`¿Restaurar la copia del ${fmtDate(j.fecha)}?\nSe vuelven a cargar los datos de esa copia (lo que tenga el mismo número se reemplaza). Las imágenes no se suben: quedan en la carpeta del zip.`)) { e.target.value = ''; return; }
         for (const t of TABLES) await Store.saveMany(t, j.data[t] || []);
         for (const [k, v] of Object.entries(j.data.config || {})) await Store.setConfig(k, v);
         toast('Copia restaurada.');
