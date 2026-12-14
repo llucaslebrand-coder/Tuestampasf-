@@ -1346,8 +1346,8 @@ fb.addEventListener('click', async () => {
       const it0 = remerasOrig[0] || {};
       pref = { cliente: orig.cliente, telefono: orig.telefono, modelo_id: it0.modelo_id, estampas: it0.estampas, total: orig.total, notas: orig.notas };
     }
-    const modelos = Store.data.modelos.filter((m) => m.activo !== false || (orig && m.id === pref.modelo_id));
-    const m0 = modeloDe(pref.modelo_id) || modelos[0];
+    const modelos = Store.data.modelos;   // en el panel se pueden cargar todos (los ocultos solo no se ven en la tienda)
+    const m0 = modeloDe(pref.modelo_id) || modelos.find((m) => m.activo !== false) || modelos[0];
     const est = pref.estampas && pref.estampas.length ? pref.estampas : [{ zona: 'Pecho', ancho: 10, alto: 10, cantidad: 1 }];
     openModal(orig ? `Editar pedido #${orig.numero || '–'}` : 'Nuevo pedido', `
       ${orig ? '' : '<div class="seg" style="margin-bottom:12px"><button type="button" class="on">Remeras con estampa</button><button type="button" data-tipo="dtf">Solo DTF</button><button type="button" data-tipo="uv">Stickers UV</button></div>'}
@@ -1356,7 +1356,7 @@ fb.addEventListener('click', async () => {
         <label class="field"><span class="field-label">WhatsApp</span><input type="tel" id="pf-tel" placeholder="Ej.: 3424 123456" value="${esc(pref.telefono || '')}"></label>
         <label class="check full"><input type="checkbox" id="pf-con-rem" ${soloDtf ? '' : 'checked'}> Lleva remeras nuestras (descuentan stock)</label>
         <div id="pf-rem" style="display:${soloDtf ? 'none' : 'contents'}">
-        <label class="field"><span class="field-label">Modelo</span><select id="pf-mod">${modelos.map((m) => `<option value="${m.id}" ${m === m0 ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')}</select></label>
+        <label class="field"><span class="field-label">Modelo</span><select id="pf-mod">${modelos.map((m) => `<option value="${m.id}" ${m === m0 ? 'selected' : ''}>${esc(m.nombre)}${m.activo === false ? ' (oculto en la tienda)' : ''}</option>`).join('')}</select></label>
         <div class="field full"><span class="field-label">Remeras (mismo diseño para todas)</span><div id="pf-lin"></div><button type="button" class="panel-btn" id="pf-lin-add">＋ Otro talle o color</button></div>
         <div class="field full"><span class="field-label">Estampas</span><div id="pf-est"></div><button type="button" class="panel-btn" id="pf-add">＋ Agregar estampa</button></div>
         </div>
@@ -3617,7 +3617,10 @@ fb.addEventListener('click', async () => {
       <div class="grid-2">${Store.data.modelos.map((m) => {
         const margen = m.costo ? Math.round((m.precio - m.costo) / m.costo * 100) : 0;
         const stock = Store.data.variantes.filter((v) => v.modelo_id === m.id).reduce((a, v) => a + v.stock, 0);
-        return `<section class="box"><h2>${esc(m.nombre)} <small class="field-help">· sigla ${esc(m.sigla)}</small></h2>
+        const visible = m.activo !== false;
+        return `<section class="box ${visible ? '' : 'is-off'}"><h2>${esc(m.nombre)} <small class="field-help">· sigla ${esc(m.sigla)}</small>${visible ? '' : ' <span class="badge st-cancelado">Oculto en la tienda</span>'}</h2>
+          <label class="tienda-switch"><input type="checkbox" data-vis="${m.id}" ${visible ? 'checked' : ''}><span>Mostrar en la tienda</span></label>
+          <p class="field-help" style="margin:4px 0 8px">${visible ? 'Los clientes lo ven y lo pueden pedir.' : 'Los clientes no lo ven. Sigue en el stock, la consulta rápida y los pedidos que cargás vos.'}</p>
           <dl class="breakdown">
             <div><dt>Costo</dt><dd>${money(m.costo)}</dd></div>
             <div><dt>Precio base (sin estampa)</dt><dd>${money(m.precio)}</dd></div>
@@ -3632,6 +3635,16 @@ fb.addEventListener('click', async () => {
       }).join('')}</div>`;
     el.querySelector('[data-act="new"]').addEventListener('click', () => modeloForm());
     $$('[data-edit]', el).forEach((b) => b.addEventListener('click', () => modeloForm(b.dataset.edit)));
+    // Mostrar u ocultar el modelo en la tienda (no toca el stock)
+    $$('[data-vis]', el).forEach((c) => c.addEventListener('change', async () => {
+      const m = modeloDe(c.dataset.vis);
+      c.disabled = true;
+      try {
+        await Store.save('modelos', { ...m, activo: c.checked });
+        toast(c.checked ? `${m.nombre}: ahora se ve en la tienda.` : `${m.nombre}: oculto en la tienda (sigue en el stock).`);
+      } catch (err) { toast('No se pudo guardar: ' + (err.message || err), true); }
+      refresh();
+    }));
   }
 
   function modeloForm(id) {

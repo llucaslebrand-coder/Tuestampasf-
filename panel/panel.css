@@ -444,3 +444,12 @@ input.dtfm-name { padding: 6px 8px; border: 1px solid var(--line); border-radius
 .drv-pasos { display: grid; gap: 12px; padding-left: 20px; margin: 0 0 10px; }
 .drv-pasos input { box-sizing: border-box; width: 100%; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--line, #d6dbe5); border-radius: 10px; font: inherit; }
 .drv-code { max-height: 220px; overflow: auto; font: 12px/1.4 ui-monospace, Consolas, monospace; }
+
+/* Mostrar u ocultar un modelo en la tienda */
+.tienda-switch { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; cursor: pointer; }
+.tienda-switch input { appearance: none; width: 44px; height: 26px; border-radius: 13px; background: #c9ced8; position: relative; cursor: pointer; transition: background .2s; margin: 0; }
+.tienda-switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .2s; }
+.tienda-switch input:checked { background: #1e7a3c; }
+.tienda-switch input:checked::after { left: 21px; }
+.tienda-switch input:focus-visible { outline: 3px solid #8fb4ea; outline-offset: 2px; }
+.box.is-off { background: #f7f7f9; }
