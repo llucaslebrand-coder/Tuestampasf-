@@ -829,15 +829,104 @@ function autorizar() {
   /* =========================================================
      CONSULTA RÁPIDA: qué talles hay, en dos toques (para responder a un cliente)
      ========================================================= */
-  const cq = { modelo: null, color: null, q: '' };
+  const cq = { modelo: null, color: null, q: '', tab: 'stock' };
+  /* ---------- Precio rápido: para cotizar en el momento ---------- */
+  const pr = { tipo: 'uv', w: 5, h: 5, cant: 10, modelo: null, talle: '', est: [[9, 9]], lineas: [] };
+  const PR_TIPOS = [
+    ['uv', '✨ Stickers UV', [[3, 3], [5, 5], [7, 7], [10, 10]]],
+    ['dtf', '🖨 Estampa DTF', [[9, 9], [20, 20], [28, 35], [30, 40]]],
+    ['remera', '👕 Remera estampada', [[9, 9], [28, 35], [30, 40]]],
+    ['servicio', '🧵 Estampado en prenda del cliente', [[9, 9], [28, 35], [30, 40]]],
+  ];
+  const PR_NOMBRE = { '9x9': 'logo', '28x35': 'A4', '30x40': 'A3' };
+  // Precio de una estampa o sticker según el cotizador (mismas cuentas que la tienda)
+  function precioPieza(mat, w, h, fijo) {
+    const c = cotizador(), area = (Number(w) || 0) * (Number(h) || 0);
+    const cm2 = mat === 'uv' ? (Number(c.uvCosto) || 12000) / ((Number(c.uvRollo) || 27) * 100) * (1 + c.merma / 100) : c.metro / (c.ancho * 100) * (1 + c.merma / 100);
+    return { precio: area > 0 ? roundUp(area * cm2 * (1 + c.ganancia / 100) + fijo, c.redondeo) : 0, costo: area * cm2 };
+  }
+  function cotizarRapido() {
+    const c = cotizador(), cant = Math.max(1, Math.round(Number(pr.cant) || 1));
+    const med = `${num(pr.w, 1)} × ${num(pr.h, 1)} cm`;
+    if (pr.tipo === 'uv' || pr.tipo === 'dtf') {
+      const x = precioPieza(pr.tipo, pr.w, pr.h, Number(pr.tipo === 'uv' ? c.uvFijo : c.dtfFijo) || 0);
+      return { unit: x.precio, costo: x.costo, cant, det: `${pr.tipo === 'uv' ? 'Sticker DTF UV' : 'Estampa DTF'} ${med}` };
+    }
+    if (pr.tipo === 'servicio') {
+      const x = precioPieza('dtf', pr.w, pr.h, 0);
+      return { unit: roundUp(x.precio + (Number(c.servicio) || 0), c.redondeo), costo: x.costo, cant, det: `Estampado en prenda del cliente (estampa ${med})` };
+    }
+    const m = modeloDe(pr.modelo) || Store.data.modelos[0];
+    if (!m) return { unit: 0, costo: 0, cant, det: 'Remera' };
+    const ests = pr.est.map(([w, h]) => precioPieza('dtf', w, h, Number(c.fijo) || 0));
+    const base = pr.talle ? precioTalle(m, pr.talle) : m.precio;
+    return { unit: base + ests.reduce((a, e) => a + e.precio, 0), costo: (pr.talle ? costoTalle(m, pr.talle) : m.costo) + ests.reduce((a, e) => a + e.costo, 0), cant,
+      det: `${m.nombre}${pr.talle ? ` talle ${pr.talle}` : ''} con ${pr.est.map(([w, h]) => `estampa ${num(w, 1)} × ${num(h, 1)} cm`).join(' + ')}` };
+  }
+  function pintarPrecio(box) {
+    const c = cotizador(), modelos = Store.data.modelos;
+    if (!pr.modelo || !modeloDe(pr.modelo)) pr.modelo = (modelos.find((m) => m.activo !== false) || modelos[0] || {}).id;
+    const tipo = PR_TIPOS.find((t) => t[0] === pr.tipo);
+    const r = cotizarRapido(), total = r.unit * r.cant, costo = r.costo * r.cant, margen = total ? Math.round((total - costo) / total * 100) : 0;
+    const m = modeloDe(pr.modelo);
+    const chipMed = (w, h, act, data) => `<button type="button" class="cq-chip" ${data} aria-pressed="${act}">${num(w, 1)}×${num(h, 1)}${PR_NOMBRE[`${w}x${h}`] ? ` <small>${PR_NOMBRE[`${w}x${h}`]}</small>` : ''}</button>`;
+    box.innerHTML = `
+      <div class="cq-chips" role="group" aria-label="Qué cotizar">${PR_TIPOS.map(([k, l]) => `<button type="button" class="cq-chip" data-pt="${k}" aria-pressed="${k === pr.tipo}">${l}</button>`).join('')}</div>
+      ${pr.tipo === 'remera' ? `
+        <div class="cq-chips" role="group" aria-label="Modelo">${modelos.map((x) => `<button type="button" class="cq-chip" data-pm="${x.id}" aria-pressed="${x.id === pr.modelo}">${esc(x.nombre)}</button>`).join('')}</div>
+        <div class="cq-chips" role="group" aria-label="Talle"><button type="button" class="cq-chip" data-ptl="" aria-pressed="${!pr.talle}">Talle común</button>${m ? m.talles.filter((t) => precioTalle(m, t) !== m.precio).map((t) => `<button type="button" class="cq-chip" data-ptl="${esc(t)}" aria-pressed="${String(pr.talle) === String(t)}">T${esc(t)} <small>${money(precioTalle(m, t))}</small></button>`).join('') : ''}</div>
+        ${pr.est.map(([w, h], i) => `<div class="pr-est"><b>Estampa ${i + 1}</b><div class="cq-chips">${tipo[2].map(([a, b]) => chipMed(a, b, a === w && b === h, `data-pe="${i}" data-w="${a}" data-h="${b}"`)).join('')}</div>
+          <div class="pr-med"><label>Ancho <input type="number" min="1" step="0.5" data-pew="${i}" value="${w}" inputmode="decimal"></label><label>Alto <input type="number" min="1" step="0.5" data-peh="${i}" value="${h}" inputmode="decimal"></label>${pr.est.length > 1 ? `<button type="button" class="icon-btn danger" data-pex="${i}" aria-label="Quitar estampa ${i + 1}">✕</button>` : ''}</div></div>`).join('')}
+        ${pr.est.length < 3 ? '<button type="button" class="panel-btn" id="pr-est-add">＋ Otra estampa (espalda, manga…)</button>' : ''}` : `
+        <div class="cq-chips" role="group" aria-label="Medida">${tipo[2].map(([a, b]) => chipMed(a, b, a === Number(pr.w) && b === Number(pr.h), `data-pw="${a}" data-ph="${b}"`)).join('')}</div>
+        <div class="pr-med"><label>Ancho (cm) <input type="number" min="0.5" step="0.5" id="pr-w" value="${pr.w}" inputmode="decimal"></label><label>Alto (cm) <input type="number" min="0.5" step="0.5" id="pr-h" value="${pr.h}" inputmode="decimal"></label></div>`}
+      <div class="pr-med"><label>Cantidad <input type="number" min="1" step="1" id="pr-cant" value="${pr.cant}" inputmode="numeric"></label></div>
+      <div class="pr-res">
+        <div><small>Precio c/u</small><strong>${money(r.unit)}</strong></div>
+        <div><small>Total × ${r.cant}</small><strong>${money(total)}</strong></div>
+        <div><small>Te queda</small><strong style="color:#1e7a3c">${money(total - costo)}</strong><span>margen ${margen} %</span></div>
+      </div>
+      <p class="field-help">Costo ${pr.tipo === 'remera' ? 'remera + film' : 'del film'}: ${money(costo)}. ${pr.tipo === 'uv' ? `Incluye ${money(c.uvFijo)} fijo por sticker.` : pr.tipo === 'dtf' ? `Incluye ${money(c.dtfFijo)} fijo por estampa.` : pr.tipo === 'servicio' ? `Incluye ${money(c.servicio)} de estampado + el film.` : `Cada estampa incluye ${money(c.fijo)} de planchado.`} Si negociás un precio menor, mirá que el margen no baje de 30 %.</p>
+      ${pr.lineas.length ? `<div class="pr-lista"><b>En este presupuesto:</b>${pr.lineas.map((l, i) => `<div>${l.cant}× ${esc(l.det)} <span>${money(l.imp)}</span><button type="button" class="icon-btn danger" data-plx="${i}" aria-label="Quitar renglón">✕</button></div>`).join('')}<div class="pr-tot">Total <span>${money(pr.lineas.reduce((a, l) => a + l.imp, 0))}</span></div></div>` : ''}
+      <div class="row-actions" style="justify-content:flex-start">
+        <button type="button" class="panel-btn" id="pr-sumar">＋ Sumar al presupuesto</button>
+        <a class="download" id="pr-wa" target="_blank" rel="noopener">📲 Mandar precio por WhatsApp</a>
+        <button type="button" class="panel-btn" id="pr-pdf">📄 Presupuesto PDF</button>
+      </div>`;
+    // Mensaje: lo que hay en la lista, o la cotización actual
+    const lineas = pr.lineas.length ? pr.lineas : [{ cant: r.cant, det: r.det, imp: total, unit: r.unit }];
+    const msg = `¡Hola! Te paso el precio:\n${lineas.map((l) => `• ${l.cant} × ${l.det}: ${money(l.unit || Math.round(l.imp / l.cant))} c/u = ${money(l.imp)}`).join('\n')}${lineas.length > 1 ? `\nTotal: ${money(lineas.reduce((a, l) => a + l.imp, 0))}` : ''}\n\nTu Estampa SF 👕`;
+    $('#pr-wa', box).href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    const re = () => pintarPrecio(box);
+    $$('[data-pt]', box).forEach((b) => b.addEventListener('click', () => { pr.tipo = b.dataset.pt; const t = PR_TIPOS.find((x) => x[0] === pr.tipo); [pr.w, pr.h] = t[2][pr.tipo === 'uv' ? 1 : 0]; re(); }));
+    $$('[data-pm]', box).forEach((b) => b.addEventListener('click', () => { pr.modelo = b.dataset.pm; pr.talle = ''; re(); }));
+    $$('[data-ptl]', box).forEach((b) => b.addEventListener('click', () => { pr.talle = b.dataset.ptl; re(); }));
+    $$('[data-pw]', box).forEach((b) => b.addEventListener('click', () => { pr.w = Number(b.dataset.pw); pr.h = Number(b.dataset.ph); re(); }));
+    $$('[data-pe]', box).forEach((b) => b.addEventListener('click', () => { pr.est[Number(b.dataset.pe)] = [Number(b.dataset.w), Number(b.dataset.h)]; re(); }));
+    $$('[data-pex]', box).forEach((b) => b.addEventListener('click', () => { pr.est.splice(Number(b.dataset.pex), 1); re(); }));
+    $$('[data-plx]', box).forEach((b) => b.addEventListener('click', () => { pr.lineas.splice(Number(b.dataset.plx), 1); re(); }));
+    const ea = $('#pr-est-add', box);
+    if (ea) ea.addEventListener('click', () => { pr.est.push([28, 35]); re(); });
+    // Campos numéricos: recalculan al salir del campo (así no se pierde el foco mientras escribís)
+    const alCambiar = (sel, fn) => { const i = $(sel, box); if (i) i.addEventListener('change', () => { fn(Number(i.value) || 0); re(); }); };
+    alCambiar('#pr-w', (v) => { pr.w = Math.max(0.5, v); });
+    alCambiar('#pr-h', (v) => { pr.h = Math.max(0.5, v); });
+    alCambiar('#pr-cant', (v) => { pr.cant = Math.max(1, Math.round(v)); });
+    $$('[data-pew]', box).forEach((i) => i.addEventListener('change', () => { pr.est[Number(i.dataset.pew)][0] = Math.max(1, Number(i.value) || 1); re(); }));
+    $$('[data-peh]', box).forEach((i) => i.addEventListener('change', () => { pr.est[Number(i.dataset.peh)][1] = Math.max(1, Number(i.value) || 1); re(); }));
+    $('#pr-sumar', box).addEventListener('click', () => { pr.lineas.push({ cant: r.cant, det: r.det, imp: total, unit: r.unit, lista: total }); toast('Sumado. Podés cotizar otra cosa y sumarla también.'); re(); });
+    $('#pr-pdf', box).addEventListener('click', () => presupuestoForm(null, { renglones: lineas.map((l) => ({ cant: l.cant, det: l.det, imp: l.imp, lista: l.imp })) }));
+  }
   const sinTilde = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const listaY = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}` : xs[0] || '');
   function renderConsulta(el) {
     const modelos = Store.data.modelos;
     if (!modelos.length) { el.innerHTML = head('Consulta rápida', 'Primero cargá un modelo en Modelos y precios.'); return; }
     if (!cq.modelo || !modeloDe(cq.modelo)) { cq.modelo = modelos[0].id; cq.color = null; }
-    el.innerHTML = head('Consulta rápida', 'Qué talles tenés en stock, en dos toques. En verde: hay (con cuántas). En gris: no hay.') + `
-      <div class="cq">
+    el.innerHTML = head('Consulta rápida', 'Para responder en el momento: qué talles hay y cuánto sale.') + `
+      <div class="tabs cq-tabs" role="tablist"><button type="button" role="tab" data-cqt="stock" aria-selected="${cq.tab === 'stock'}" class="${cq.tab === 'stock' ? 'on' : ''}">🔎 Stock</button><button type="button" role="tab" data-cqt="precio" aria-selected="${cq.tab === 'precio'}" class="${cq.tab === 'precio' ? 'on' : ''}">＄ Precio rápido</button></div>
+      <div class="cq pr" id="cq-precio" ${cq.tab === 'precio' ? '' : 'hidden'}></div>
+      <div class="cq" ${cq.tab === 'stock' ? '' : 'hidden'}>
         <label class="cq-buscar"><span class="sr-only">Buscar</span><input type="search" id="cq-q" placeholder="🔎 Ej.: negra 4 · talle 6" value="${esc(cq.q)}" autocomplete="off" enterkeyhint="search"></label>
         <div id="cq-filtros"></div>
         <div id="cq-res" aria-live="polite"></div>
@@ -894,7 +983,9 @@ function autorizar() {
       if (cp) cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(msg); toast('Copiado: pegalo en el chat del cliente.'); } catch (e) { toast('No se pudo copiar.', true); } });
     };
     $('#cq-q', el).addEventListener('input', (e) => { cq.q = e.target.value; pintar(); });
+    $$('[data-cqt]', el).forEach((b) => b.addEventListener('click', () => { cq.tab = b.dataset.cqt; renderConsulta(el); }));
     pintar();
+    if (cq.tab === 'precio') pintarPrecio($('#cq-precio', el));
   }
 
   function renderInicio(el) {
@@ -910,6 +1001,7 @@ function autorizar() {
     el.innerHTML = head('Hola 👋', 'Así está Tu Estampa SF hoy.', `
         <button type="button" class="panel-btn" data-act="scan">▦ Escanear</button>
         <a class="panel-btn" href="#consulta">🔎 Consulta rápida</a>
+        <button type="button" class="panel-btn" data-act="precio">＄ Precio rápido</button>
         <button type="button" class="panel-btn" data-act="quote">＄ Cotizar</button>
         <button type="button" class="panel-btn primary" data-act="new">＋ Nuevo pedido</button>`) + `
       ${(() => { const d = diasSinRespaldo(); return d === null || d >= 7 ? `<div class="aviso-local aviso-respaldo" role="status"><span>💾 ${d === null ? 'Todavía no descargaste un <b>respaldo</b> de tus datos.' : `Hace <b>${d} días</b> que no descargás un respaldo.`} Hacelo una vez por semana y guardalo en Drive o en un pendrive.</span><button type="button" class="download" id="in-resp">💾 Descargar respaldo</button></div>` : ''; })()}
@@ -938,6 +1030,7 @@ function autorizar() {
       </div>`;
     const ir = el.querySelector('#in-resp');
     if (ir) ir.addEventListener('click', (e) => respaldoCompleto(e.currentTarget));
+    el.querySelector('[data-act="precio"]').addEventListener('click', () => { cq.tab = 'precio'; if (location.hash === '#consulta') refresh(); else location.hash = '#consulta'; });
     el.querySelector('[data-act="scan"]').addEventListener('click', openScanner);
     el.querySelector('[data-act="quote"]').addEventListener('click', () => { location.hash = 'cotizador'; });
     el.querySelector('[data-act="new"]').addEventListener('click', () => pedidoForm());
@@ -2235,10 +2328,10 @@ fb.addEventListener('click', async () => {
   }
   /* ---------- Presupuestos (mismo diseño que el recibo) ---------- */
   const presupuestosCfg = () => Store.data.config.presupuestos || { ultimo: 0, lista: [] };
-  function presupuestoForm(pedidoId = null) {
+  function presupuestoForm(pedidoId = null, pre = null) {
     const p = pedidoId ? Store.data.pedidos.find((x) => x.id === pedidoId) : null;
-    // Renglones con precio: el acordado si lo hay, si no el valor del cotizador
-    const renglones = p ? renglonesDe(p).map((l) => ({ ...l, imp: Number(l.imp) || Number(l.lista) || '' })) : [{ cant: 1, det: '', imp: '', lista: '' }];
+    // Renglones con precio: el acordado si lo hay, si no el valor del cotizador (o los que vienen del precio rápido)
+    const renglones = p ? renglonesDe(p).map((l) => ({ ...l, imp: Number(l.imp) || Number(l.lista) || '' })) : pre && pre.renglones ? pre.renglones.map((l) => ({ ...l })) : [{ cant: 1, det: '', imp: '', lista: '' }];
     const hoy = new Date().toISOString().slice(0, 10);
     const vence = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
     openModal(p ? `Presupuesto · pedido #${p.numero || '–'}` : 'Presupuesto', `
