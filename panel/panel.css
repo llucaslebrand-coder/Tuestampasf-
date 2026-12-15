@@ -456,7 +456,7 @@ input.dtfm-name { padding: 6px 8px; border: 1px solid var(--line); border-radius
 
 /* Resultados: pedidos entregados como tarjetas en el celular; en rojo el DTF que parece de más */
 .tbl-res tr.res-raro td { background: #fff4f2; }
-.tbl-res tr.res-raro .tr-cd { color: #b42318; font-weight: 800; }
+.tbl-res tr.res-raro .tr-r b::after { content: " (pérdida)"; font-size: 12px; }
 @media (max-width: 820px) {
   .tbl-res, .tbl-res tbody { display: block; }
   .tbl-res thead { display: none; }
