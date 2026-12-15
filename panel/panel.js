@@ -1071,6 +1071,9 @@ function autorizar() {
   }
 
   /* material: 'dtf' (estampas para planchar) o 'uv' (stickers DTF UV) */
+  // Ancho del lienzo según el Cotizador de hoy, y si un pedido quedó con otro ancho
+  const anchoLienzo = (it) => { const c = cotizador(); return it.material === 'uv' ? Number(c.uvAncho) || 26 : Number(c.dtfAncho) || 59; };
+  const lienzosDesfasados = (p) => (p.items || []).some((it) => it.tipo === 'dtf' && Number(it.ancho) !== anchoLienzo(it));
   /* Vuelve a acomodar un lienzo ya guardado (p. ej. si cambió la cantidad de un diseño) */
   function reacomodarLienzo(it) {
     const cfg = cotizador(), UV = it.material === 'uv', GAP = 0.5, ANCHO = Number(it.ancho) || (UV ? 26 : 59);
@@ -2421,6 +2424,7 @@ fb.addEventListener('click', async () => {
         <button type="button" class="panel-btn danger-btn" id="pd-del">Eliminar</button>
         <button type="button" class="panel-btn" id="pd-edit">✎ Editar pedido e importe</button>
         <button type="button" class="panel-btn" id="pd-presu">📄 Presupuesto</button>
+        ${p.estado === 'entregado' || lienzosDesfasados(p) ? '<button type="button" class="panel-btn" id="pd-recosto" title="Vuelve a calcular el costo de remeras y film con los valores de hoy de Modelos y Cotizador">↻ Recalcular costo</button>' : ''}
         <button type="button" class="panel-btn" id="pd-recibo">🧾 Recibo</button>
         ${p.telefono ? '<button type="button" class="panel-btn" id="pd-wa">WhatsApp</button>' : ''}
         ${!p.stock_descontado && ['produccion', 'listo', 'entregado'].includes(p.estado) ? '<button type="button" class="panel-btn" id="pd-stock">Descontar stock</button>' : ''}
@@ -2434,6 +2438,16 @@ fb.addEventListener('click', async () => {
       $('#pd-edit', body).addEventListener('click', () => pedidoForm({}, id));
       $('#pd-recibo', body).addEventListener('click', () => reciboForm(id));
       $('#pd-presu', body).addEventListener('click', () => presupuestoForm(id));
+      const rc = $('#pd-recosto', body);
+      if (rc) rc.addEventListener('click', async () => {
+        const cur = Store.data.pedidos.find((x) => x.id === id);
+        // Los lienzos se vuelven a acomodar con el ancho actual del Cotizador
+        const items = (cur.items || []).map((it) => (it.tipo === 'dtf' && Number(it.ancho) !== anchoLienzo(it) ? reacomodarLienzo({ ...it, ancho: anchoLienzo(it) }) : it));
+        const antes = costoPedido(cur), nuevo = costoPedido({ ...cur, items, costo: null });
+        if (!confirm(`Costo guardado: ${money(antes.total)} (remeras ${money(antes.remeras)} · film ${money(antes.dtf)}).\nCon los valores de hoy: ${money(nuevo.total)} (remeras ${money(nuevo.remeras)} · film ${money(nuevo.dtf)}).\n\n¿Guardar el costo nuevo?`)) return;
+        try { await Store.save('pedidos', { ...cur, items, costo: cur.estado === 'entregado' ? nuevo : cur.costo || null }); toast(`Costo actualizado: ${money(nuevo.total)}.`); refresh(); pedidoDetalle(id); }
+        catch (err) { toast('No se pudo guardar: ' + (err.message || err), true); }
+      });
       // Vendedor del pedido
       const pv = $('#pd-vend', body), pn = $('#pd-nivel', body);
       const cambioVend = async () => { await asignarVendedor(id, pv.value, pn ? pn.value : 'venta'); refresh(); pedidoDetalle(id); };
@@ -3597,13 +3611,32 @@ fb.addEventListener('click', async () => {
       if (abierto) $('#q-dtf').open = true;
       if (abiertoUv) $('#q-uv').open = true;
     }));
+    // Anchos que no pueden pasar al del rollo (si no, el costo del film sale mal)
+    const LIMITES = { uvAncho: ['uvRollo', 'el ancho del rollo UV'], dtfAncho: ['ancho', 'el ancho del rollo DTF'] };
+    const avisoCampo = (inp, txt) => {
+      let a = inp.parentElement.querySelector('.cz-aviso');
+      if (!txt) { if (a) a.remove(); inp.removeAttribute('aria-invalid'); return; }
+      if (!a) { a = document.createElement('small'); a.className = 'cz-aviso'; inp.insertAdjacentElement('afterend', a); }
+      a.textContent = txt; inp.setAttribute('aria-invalid', 'true');
+    };
     $$('[data-c]', el).forEach((inp) => inp.addEventListener('input', () => {
       const c = cotizador();
-      c[inp.dataset.c] = Number(inp.value) || 0;
+      const k = inp.dataset.c, val = Number(inp.value) || 0;
+      if ((k === 'uvRollo' || k === 'ancho') && val < 10) { avisoCampo(inp, 'Es el ancho del rollo de film: tiene que ser de al menos 10 cm (el UV suele ser 27 o 30; el DTF, 60).'); return; }
+      if (k === 'uvRollo' || k === 'ancho') avisoCampo(inp, '');
+      if (LIMITES[k]) {
+        const [rk, nombre] = LIMITES[k], rollo = Number(c[rk]) || 0;
+        if (rollo && (val > rollo || val < 5)) { avisoCampo(inp, val > rollo ? `No puede ser más que ${nombre} (${rollo} cm). Lo normal es ${Math.max(5, rollo - 1)} cm.` : 'Tiene que ser de al menos 5 cm.'); return; }
+        avisoCampo(inp, '');
+      }
+      c[k] = val;
       Store.data.config.cotizador = c;
       drawEst();
       clearTimeout(cfgTimer);
-      cfgTimer = setTimeout(() => Store.setConfig('cotizador', c), 800);
+      cfgTimer = setTimeout(async () => {
+        try { await Store.setConfig('cotizador', c); toast('✓ Cambios del cotizador guardados.'); }
+        catch (err) { toast('No se pudo guardar el cotizador: ' + (err.message || err), true); }
+      }, 800);
     }));
     drawEst();
   }
