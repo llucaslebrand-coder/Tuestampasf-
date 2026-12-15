@@ -868,6 +868,10 @@ function autorizar() {
     if (!pr.modelo || !modeloDe(pr.modelo)) pr.modelo = (modelos.find((m) => m.activo !== false) || modelos[0] || {}).id;
     const tipo = PR_TIPOS.find((t) => t[0] === pr.tipo);
     const r = cotizarRapido(), total = r.unit * r.cant, costo = r.costo * r.cant, margen = total ? Math.round((total - costo) / total * 100) : 0;
+    // Uno de los dos lados tiene que entrar en el ancho útil del film (el otro puede ser más largo: se gira)
+    const anchoUtil = pr.tipo === 'uv' ? Number(c.uvAncho) || 26 : Number(c.dtfAncho) || 59;
+    const medidas = pr.tipo === 'remera' ? pr.est : [[pr.w, pr.h]];
+    const noEntra = medidas.filter(([w, h]) => Math.min(Number(w) || 0, Number(h) || 0) > anchoUtil);
     const m = modeloDe(pr.modelo);
     const chipMed = (w, h, act, data) => `<button type="button" class="cq-chip" ${data} aria-pressed="${act}">${num(w, 1)}×${num(h, 1)}${PR_NOMBRE[`${w}x${h}`] ? ` <small>${PR_NOMBRE[`${w}x${h}`]}</small>` : ''}</button>`;
     box.innerHTML = `
@@ -881,11 +885,12 @@ function autorizar() {
         <div class="cq-chips" role="group" aria-label="Medida">${tipo[2].map(([a, b]) => chipMed(a, b, a === Number(pr.w) && b === Number(pr.h), `data-pw="${a}" data-ph="${b}"`)).join('')}</div>
         <div class="pr-med"><label>Ancho (cm) <input type="number" min="0.5" step="0.5" id="pr-w" value="${pr.w}" inputmode="decimal"></label><label>Alto (cm) <input type="number" min="0.5" step="0.5" id="pr-h" value="${pr.h}" inputmode="decimal"></label></div>`}
       <div class="pr-med"><label>Cantidad <input type="number" min="1" step="1" id="pr-cant" value="${pr.cant}" inputmode="numeric"></label></div>
+      ${noEntra.length ? `<div class="pr-noentra" role="alert">⚠ <b>${noEntra.map(([w, h]) => `${num(w, 1)} × ${num(h, 1)} cm`).join(' y ')} no entra</b> en el film: el ancho útil ${pr.tipo === 'uv' ? 'del UV' : 'del DTF'} es de <b>${num(anchoUtil, 1)} cm</b>. Uno de los dos lados tiene que medir ${num(anchoUtil, 1)} cm o menos (el otro puede ser más largo). Si es más grande, se arma en partes.</div>` : `
       <div class="pr-res">
         <div><small>Precio c/u</small><strong>${money(r.unit)}</strong></div>
         <div><small>Total × ${r.cant}</small><strong>${money(total)}</strong></div>
         <div><small>Te queda</small><strong style="color:#1e7a3c">${money(total - costo)}</strong><span>margen ${margen} %</span></div>
-      </div>
+      </div>`}
       <p class="field-help">Costo ${pr.tipo === 'remera' ? 'remera + film' : 'del film'}: ${money(costo)}. ${pr.tipo === 'uv' ? `Incluye ${money(c.uvFijo)} fijo por sticker.` : pr.tipo === 'dtf' ? `Incluye ${money(c.dtfFijo)} fijo por estampa.` : pr.tipo === 'servicio' ? `Incluye ${money(c.servicio)} de estampado + el film.` : `Cada estampa incluye ${money(c.fijo)} de planchado.`} Si negociás un precio menor, mirá que el margen no baje de 30 %.</p>
       ${pr.lineas.length ? `<div class="pr-lista"><b>En este presupuesto:</b>${pr.lineas.map((l, i) => `<div>${l.cant}× ${esc(l.det)} <span>${money(l.imp)}</span><button type="button" class="icon-btn danger" data-plx="${i}" aria-label="Quitar renglón">✕</button></div>`).join('')}<div class="pr-tot">Total <span>${money(pr.lineas.reduce((a, l) => a + l.imp, 0))}</span></div></div>` : ''}
       <div class="row-actions" style="justify-content:flex-start">
@@ -897,6 +902,7 @@ function autorizar() {
     const lineas = pr.lineas.length ? pr.lineas : [{ cant: r.cant, det: r.det, imp: total, unit: r.unit }];
     const msg = `¡Hola! Te paso el precio:\n${lineas.map((l) => `• ${l.cant} × ${l.det}: ${money(l.unit || Math.round(l.imp / l.cant))} c/u = ${money(l.imp)}`).join('\n')}${lineas.length > 1 ? `\nTotal: ${money(lineas.reduce((a, l) => a + l.imp, 0))}` : ''}\n\nTu Estampa SF 👕`;
     $('#pr-wa', box).href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    if (noEntra.length) ['#pr-sumar', '#pr-wa', '#pr-pdf'].forEach((sel) => { const x = $(sel, box); if (!pr.lineas.length || sel === '#pr-sumar') { x.setAttribute('aria-disabled', 'true'); x.classList.add('is-disabled'); x.addEventListener('click', (e) => { e.preventDefault(); e.stopImmediatePropagation(); toast('Primero corregí la medida: no entra en el film.', true); }, true); } });
     const re = () => pintarPrecio(box);
     $$('[data-pt]', box).forEach((b) => b.addEventListener('click', () => { pr.tipo = b.dataset.pt; const t = PR_TIPOS.find((x) => x[0] === pr.tipo); [pr.w, pr.h] = t[2][pr.tipo === 'uv' ? 1 : 0]; re(); }));
     $$('[data-pm]', box).forEach((b) => b.addEventListener('click', () => { pr.modelo = b.dataset.pm; pr.talle = ''; re(); }));

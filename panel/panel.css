@@ -489,3 +489,5 @@ input.dtfm-name { padding: 6px 8px; border: 1px solid var(--line); border-radius
 .pr-lista > div span { margin-left: auto; font-weight: 700; }
 .pr-lista .pr-tot { border-top: 1px solid #dfe3ea; padding-top: 6px; font-weight: 800; }
 @media (max-width: 520px) { .pr-res strong { font-size: 18px; } .pr-res > div { padding: 10px 8px; } }
+.pr-noentra { padding: 12px 14px; border-radius: 14px; background: #fff1ef; border: 1px solid #f3b8af; color: #8a1c10; line-height: 1.45; }
+.is-disabled { opacity: .5; }
