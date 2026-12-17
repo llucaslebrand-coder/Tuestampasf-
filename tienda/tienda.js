@@ -218,7 +218,13 @@
   const hayEn = (side) => st.designs[side].length > 0;
   /* Estampa elegida del lado que se está editando */
   const actual = (side = st.side) => lista(side).find((d) => d.id === st.sel[side]) || lista(side)[lista(side).length - 1] || null;
-  const nombreEstampa = (side, d) => (lista(side).length > 1 ? `${ZONAS[side].label} ${lista(side).indexOf(d) + 1}` : ZONAS[side].label);
+  // La manga son dos mangas separadas (derecha e izquierda), una estampa en cada una
+  const MANGAS = ['Manga derecha', 'Manga izquierda'];
+  const maxEn = (side) => (side === 'manga' ? 2 : MAX_POR_LADO);
+  const nombreEstampa = (side, d) => (side === 'manga' ? (lista(side).length > 1 ? MANGAS[lista(side).indexOf(d)] || 'Manga' : 'Manga')
+    : lista(side).length > 1 ? `${ZONAS[side].label} ${lista(side).indexOf(d) + 1}` : ZONAS[side].label);
+  // En la foto se ve una sola manga: se dibuja solo la elegida
+  const visibles = (side) => (side === 'manga' ? [actual(side)].filter(Boolean) : lista(side));
 
   /* Precio de la remera lisa según el talle (el panel puede cargar talles más caros) */
   function precioTalle(m, talle) {
@@ -398,7 +404,7 @@
       const layer = M.createCanvas(size, size);
       const lc = layer.getContext('2d');
       lc.imageSmoothingQuality = 'high';
-      lista(side).forEach((d) => { const r = designRect(side, d); lc.drawImage(d.preview || d.img, r.x * k, r.y * k, r.w * k, r.h * k); });
+      visibles(side).forEach((d) => { const r = designRect(side, d); lc.drawImage(d.preview || d.img, r.x * k, r.y * k, r.w * k, r.h * k); });
       if (usaFoto) {
         // Pliegues reales de la foto, solo dentro de las estampas (se recorta con una copia de todas juntas)
         const forma = M.createCanvas(size, size);
@@ -429,7 +435,7 @@
       if (opts.edit) {
         // Recuadro: la estampa elegida resaltada, las otras apenas marcadas
         const elegida = actual(side);
-        lista(side).forEach((d) => {
+        visibles(side).forEach((d) => {
           const r = designRect(side, d);
           c.save();
           if (d === elegida) {
@@ -573,8 +579,10 @@
     // Lista de estampas de este lado + botón para sumar otra
     const L = lista(st.side);
     $('#stamps').hidden = !d;
-    $('#stamps').innerHTML = L.map((x, i) => `<button type="button" class="stamp-chip" data-id="${x.id}" aria-pressed="${x === d}"><img src="${x.thumb}" alt="" width="34" height="34"><span>${L.length > 1 ? `Estampa ${i + 1}` : 'Estampa'}<small>${cmTxt(x.w)} cm</small></span></button>`).join('')
-      + (L.length < MAX_POR_LADO ? `<button type="button" class="stamp-chip add" id="add-same">＋ Otra en ${ZONAS[st.side].label.toLowerCase()}</button>` : '');
+    const esManga = st.side === 'manga';
+    $('#stamps').innerHTML = L.map((x, i) => `<button type="button" class="stamp-chip" data-id="${x.id}" aria-pressed="${x === d}"><img src="${x.thumb}" alt="" width="34" height="34"><span>${esManga ? (L.length > 1 ? MANGAS[i] : 'Manga') : L.length > 1 ? `Estampa ${i + 1}` : 'Estampa'}<small>${cmTxt(x.w)} cm</small></span></button>`).join('')
+      + (L.length < maxEn(st.side) ? `<button type="button" class="stamp-chip add" id="add-same">＋ ${esManga ? 'En la otra manga' : `Otra en ${ZONAS[st.side].label.toLowerCase()}`}</button>` : '')
+      + (esManga && L.length > 1 ? '<small class="stamps-hint">Se ve una manga por vez: tocá cada una para verla.</small>' : '');
     $$('#stamps .stamp-chip[data-id]').forEach((b) => b.addEventListener('click', () => { st.sel[st.side] = b.dataset.id; renderStep2(); }));
     const addSame = $('#add-same');
     if (addSame) addSame.addEventListener('click', () => { st.reemplazar = false; $('#file').click(); });
@@ -594,7 +602,7 @@
       const warn = $('#res-warn');
       warn.hidden = ppp >= 150;
       warn.textContent = `Tu imagen tiene poca resolución para ${cmTxt(d.w)} cm (${ppp} ppp): puede verse pixelada. Probá un tamaño más chico o una imagen más grande.`;
-      $('#stamp-price').innerHTML = `${L.length > 1 ? `Estampa ${L.indexOf(d) + 1}` : 'Esta estampa'}: <b>${money(precioEstampa(d.w, h))}</b>`;
+      $('#stamp-price').innerHTML = `${esManga && L.length > 1 ? MANGAS[L.indexOf(d)] : L.length > 1 ? `Estampa ${L.indexOf(d) + 1}` : 'Esta estampa'}: <b>${money(precioEstampa(d.w, h))}</b>`;
       $('#bg-btn').disabled = d.bgRemoved;
       $('#bg-btn').textContent = d.bgRemoved ? '✓ Fondo quitado' : '✦ Quitar fondo';
     }
@@ -627,8 +635,9 @@
       let img = await M.blobToCanvas(file);
       img = M.fitInside(img, 4200);                 // suficiente para 35 cm a 300 ppp
       const prev = st.reemplazar ? actual() : null;
-      if (!prev && lista(st.side).length >= MAX_POR_LADO) { toast(`Hasta ${MAX_POR_LADO} estampas por lado.`); return; }
-      const nueva = !prev && lista(st.side).length > 0;
+      if (!prev && lista(st.side).length >= maxEn(st.side)) { toast(st.side === 'manga' ? 'Ya hay una estampa en cada manga.' : `Hasta ${MAX_POR_LADO} estampas por lado.`); return; }
+      // En la otra manga la estampa va centrada, igual que en la primera (no se corre al costado)
+      const nueva = !prev && lista(st.side).length > 0 && st.side !== 'manga';
       // Una estampa nueva junto a otra arranca chica y corrida, para que no queden encimadas
       const d = {
         id: uid(), img, preview: M.fitInside(img, 900), thumb: miniatura(img), name: file.name, bgRemoved: false,
