@@ -270,3 +270,31 @@ body.shop { padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
 
 /* Aviso: en la vista de manga se ve una por vez */
 .stamps-hint { flex-basis: 100%; color: #6b7487; font-size: 12.5px; }
+
+/* ---------- Guía de talles («¿Qué talle soy?») ---------- */
+.opt-title-talle { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.talle-guia { border: 1px solid #c9d6ec; background: #eef4fd; color: #0d4fa3; border-radius: 999px; padding: 6px 12px; font: 600 13.5px/1.2 inherit; cursor: pointer; }
+.talle-guia:hover { background: #e2ecfb; }
+.talle-guia:focus-visible { outline: 3px solid #8fb4ea; outline-offset: 2px; }
+.tg-dialog { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 0; border-radius: 18px; box-shadow: 0 20px 60px rgba(8, 24, 60, .35); overflow: auto; }
+.tg-dialog::backdrop { background: rgba(8, 20, 50, .55); }
+.tg-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 10px; background: #1b2a6e; color: #fff; }
+.tg-head h2 { margin: 0; font-size: 21px; }
+.tg-cerrar { border: 0; background: rgba(255,255,255,.15); color: #fff; width: 36px; height: 36px; border-radius: 50%; font-size: 16px; cursor: pointer; }
+.tg-sub { margin: 0; padding: 0 18px 12px; background: #1b2a6e; color: #ccdbf7; font-size: 14px; border-bottom: 4px solid #0d4fa3; }
+.tg-ayuda { margin: 14px 16px 6px; padding: 12px 14px; border-radius: 12px; background: #eef4fd; font-size: 14.5px; line-height: 1.4; }
+.tg-ayuda-fila { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.tg-ayuda-fila input { width: 110px; padding: 9px 12px; border: 1px solid #c9d6ec; border-radius: 10px; font: inherit; font-size: 17px; }
+.tg-res { margin: 8px 0 0; min-height: 1.4em; color: #1b2a6e; }
+.tg-sumar { margin-left: 6px; border: 0; background: #0d4fa3; color: #fff; border-radius: 999px; padding: 6px 12px; font: 600 13.5px inherit; cursor: pointer; }
+.tg-tabla { width: calc(100% - 32px); margin: 10px 16px; border-collapse: collapse; font-size: 15.5px; border: 1px solid #d5ddec; border-radius: 12px; overflow: hidden; }
+.tg-tabla thead th { background: #0d4fa3; color: #fff; padding: 10px 8px; font-size: 14.5px; }
+.tg-tabla thead small { display: block; font-weight: 400; font-size: 11.5px; color: #ccdbf7; }
+.tg-tabla td, .tg-tabla tbody th { padding: 9px 8px; text-align: center; border-top: 1px solid #e2e7f1; }
+.tg-tabla tbody th { font-weight: 400; }
+.tg-tabla tbody th b { color: #1b2a6e; font-size: 18px; }
+.tg-tabla tbody th span { color: #5c6378; font-weight: 600; font-size: 13.5px; }
+.tg-tabla tbody tr:nth-child(even):not(.tg-sec) { background: #f4f7fd; }
+.tg-tabla tr.tg-sec th { background: #f4f7fd; color: #0d4fa3; text-align: left; font-size: 12.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 7px 12px; }
+.tg-tabla tr.tg-sug { background: #fff3c4 !important; outline: 2px solid #f0b44c; outline-offset: -2px; }
+.tg-nota { margin: 4px 16px 16px; color: #5c6378; font-size: 13px; line-height: 1.4; }
