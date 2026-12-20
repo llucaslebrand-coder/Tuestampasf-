@@ -92,12 +92,21 @@
           if (r.clave === 'cotizador') cotizador = { ...COTIZADOR_INICIAL, ...r.valor };
           if (r.clave === 'tienda') negocio = r.valor || {};
         });
+        // Se guardan como respaldo por si la próxima vez la base falla o tarda
+        TENeg.guardarCache({ modelos: catalogo, cotizador, tienda: negocio });
         modo = 'nube';
         return;
       } catch (err) {
         // Con la nube configurada nunca se usa el modo demo: el pedido se intenta enviar
         // igual y, si no hay conexión, el cliente ve el aviso para reintentar o escribir.
-        console.warn('No se pudo leer el catálogo de la nube; se usan los valores de siempre', err);
+        // Precios: los últimos que llegaron de la base (o los de siempre si es la primera visita).
+        console.warn('No se pudo leer el catálogo de la nube; se usan los últimos precios guardados', err);
+        const c = TENeg.leerCache();
+        if (c) {
+          if (c.modelos && c.modelos.length) catalogo = c.modelos;
+          if (c.cotizador) cotizador = { ...COTIZADOR_INICIAL, ...c.cotizador };
+          if (c.tienda) negocio = c.tienda;
+        }
         modo = 'nube';
         return;
       }
@@ -110,7 +119,7 @@
       if (d && d.config && d.config.tienda) negocio = d.config.tienda;
     } catch (e) { /* sin datos del panel */ }
   }
-  const whatsappNegocio = () => waNumber(negocio.whatsapp || CFG.whatsapp);
+  const whatsappNegocio = () => waNumber(CFG.whatsapp);   // un solo número: tienda/config.js
   /* Seña para confirmar el pedido (se cambia en Panel → Ajustes → Tienda) */
   const aliasPago = () => negocio.alias || CFG.alias || '';
   const senaMonto = (total) => Math.min(Number(negocio.sena ?? CFG.sena ?? 0) || 0, total);
@@ -178,13 +187,30 @@
     sel: { frente: null, espalda: null, manga: null },   // estampa elegida en cada lado
     reemplazar: false,                      // «Cambiar imagen» reemplaza la elegida en vez de sumar otra
     pedidoId: null,
+    // «Traigo mi prenda»: el cliente trae su ropa y paga solo la estampa
+    propia: { on: false, prenda: 'Remera', tela: '', color: 'Blanca', cantidad: 1 },
   };
-  const cantidadTotal = () => st.lineas.reduce((a, l) => a + l.cantidad, 0);
+  const PRENDAS = ['Remera', 'Buzo', 'Camiseta', 'Bolsa', 'Otra'];
+  const COLORES_PROPIA = [
+    { nombre: 'Blanca', hex: '#f4f2ee' }, { nombre: 'Gris melange', hex: '#b9bcc2' }, { nombre: 'Beige', hex: '#e8d9bf' }, { nombre: 'Celeste', hex: '#b9d7ee' },
+    { nombre: 'Roja', hex: '#c62828' }, { nombre: 'Azul marino', hex: '#1b2a6e' }, { nombre: 'Verde inglés', hex: '#1f4d3a' }, { nombre: 'Negra', hex: '#1d1d1f' },
+  ];
+  const cantidadTotal = () => (st.propia.on ? st.propia.cantidad : st.lineas.reduce((a, l) => a + l.cantidad, 0));
+  /* Tela de cada modelo (Panel → Modelos) y la técnica que le corresponde */
+  const telaModelo = (m) => ((negocio.telas || {})[m.id]) || 'algodon';
+  /* Colores que se ofrecen: en poliéster (sublimación) solo los claros, que es donde se ve */
+  function coloresDe(m) {
+    if (telaModelo(m) !== 'poliester') return m.colores;
+    const claros = m.colores.filter((c) => TENeg.esClaro(c.hex));
+    return claros.length ? claros : m.colores;
+  }
+  const tecnicaActual = () => (st.propia.on ? (st.propia.tela ? TENeg.tecnica(st.propia.tela, colorActual().hex) : '') : TENeg.tecnica(telaModelo(modeloActual()), colorActual().hex));
+  const unidad = (n) => (st.propia.on ? (n === 1 ? 'prenda' : 'prendas') : (n === 1 ? 'remera' : 'remeras'));
   const MAX_REMERAS = 200;
   /* Remeras elegidas ordenadas como en el catálogo (color y talle) */
   function lineasOrdenadas() {
     const m = modeloActual();
-    const ci = (c) => m.colores.findIndex((x) => x.nombre === c), ti = (t) => m.talles.indexOf(t);
+    const ci = (c) => coloresDe(m).findIndex((x) => x.nombre === c), ti = (t) => m.talles.indexOf(t);
     return st.lineas.filter((l) => l.cantidad > 0).sort((a, b) => ci(a.color) - ci(b.color) || ti(a.talle) - ti(b.talle));
   }
   function sumarRemera(color, talle, delta) {
@@ -196,7 +222,9 @@
     st.lineas = st.lineas.filter((x) => x.cantidad > 0);
   }
   const modeloActual = () => catalogo.find((m) => m.id === st.modelo) || catalogo[0];
-  const colorActual = () => (modeloActual().colores.find((c) => c.nombre === st.color) || modeloActual().colores[0]);
+  const colorActual = () => (st.propia.on
+    ? COLORES_PROPIA.find((c) => c.nombre === st.propia.color) || COLORES_PROPIA[0]
+    : coloresDe(modeloActual()).find((c) => c.nombre === st.color) || coloresDe(modeloActual())[0]);
   const MAX_POR_LADO = 4;
   /* Límites del área de trabajo (cm, respecto del centro de la zona) */
   function limites(side) {
@@ -240,7 +268,7 @@
       const g = grupos[grupos.length - 1];
       if (g && g.p === p && m.talles.indexOf(g.ts[g.ts.length - 1]) === m.talles.indexOf(t) - 1) g.ts.push(t); else grupos.push({ p, ts: [t] });
     });
-    return grupos.map((g) => `${g.ts.length > 1 ? `talles ${g.ts[0]} al ${g.ts[g.ts.length - 1]}` : `talle ${g.ts[0]}`}: ${money(g.p)} la remera lisa`).join(' · ');
+    return grupos.map((g) => `${g.ts.length > 1 ? `talles ${TENeg.talle(g.ts[0])} al ${TENeg.talle(g.ts[g.ts.length - 1])}` : `talle ${TENeg.talle(g.ts[0])}`}: ${money(g.p)} la remera lisa`).join(' · ');
   }
   function totales() {
     const m = modeloActual();
@@ -250,10 +278,16 @@
       est.push({ side, d, n: i + 1, zona: nombreEstampa(side, d), ancho: d.w, alto: h, precio: precioEstampa(d.w, h) });
     }));
     const estampas = est.reduce((a, e) => a + e.precio, 0);
-    const porPrenda = Number(m.precio || 0) + estampas;
-    // Cada remera con el precio de su talle + las estampas
-    const lineas = lineasOrdenadas().map((l) => ({ ...l, unit: precioTalle(m, l.talle) + estampas }));
-    return { est, estampas, porPrenda, lineas, total: lineas.reduce((a, l) => a + l.unit * l.cantidad, 0) };
+    const porPrenda = (st.propia.on ? 0 : Number(m.precio || 0)) + estampas;
+    // Cada remera con el precio de su talle + las estampas; con prenda propia, solo las estampas
+    const lineas = st.propia.on
+      ? [{ propia: true, cantidad: st.propia.cantidad, unit: estampas }]
+      : lineasOrdenadas().map((l) => ({ ...l, unit: precioTalle(m, l.talle) + estampas }));
+    const subtotal = lineas.reduce((a, l) => a + l.unit * l.cantidad, 0);
+    // Descuento por cantidad (escalones de Panel → Ajustes → Tienda)
+    const pct = TENeg.pctPara(cantidadTotal(), negocio);
+    const descuento = Math.round(subtotal * pct / 100);
+    return { est, estampas, porPrenda, lineas, subtotal, pct, descuento, total: subtotal - descuento };
   }
 
   /* =========================================================
@@ -504,15 +538,68 @@
   /* =========================================================
      5. PASO 1 · REMERA
      ========================================================= */
+  /* Cartel de la técnica del modelo elegido */
+  function renderTecnica() {
+    const m = modeloActual(), tela = telaModelo(m), tec = TENeg.TECNICAS[tecnicaActual()];
+    $('#tec-badge').innerHTML = `<span class="tec-chip tec-${tecnicaActual()}">${tec.titulo}</span> ${esc(TENeg.TELAS[tela] || 'Algodón')} · ${tela === 'poliester' ? 'solo colores claros' : 'cualquier color, también oscuros'}`;
+  }
+  /* Aviso del descuento por cantidad */
+  function renderDescuento() {
+    const n = cantidadTotal(), pct = TENeg.pctPara(n, negocio), prox = TENeg.proximo(n, negocio), esc_ = TENeg.descuentos(negocio);
+    const el = $('#desc-hint');
+    el.hidden = !esc_.length;
+    if (!esc_.length) return;
+    const tabla = esc_.map((x) => `${x.desde} o más: <b>${x.pct} % menos</b>`).join(' · ');
+    el.innerHTML = pct
+      ? `✓ <b>${pct} % de descuento</b> por llevar ${n} ${unidad(n)}.${prox ? ` Con ${prox.desde - n} más, ${prox.pct} %.` : ''}`
+      : `Precio por cantidad: ${tabla}.${n && prox ? ` Te faltan ${prox.desde - n}.` : ''}`;
+    el.classList.toggle('is-on', !!pct);
+  }
+  /* Traigo mi prenda: prenda, tela, color, cantidad y técnica sugerida */
+  function renderPropia() {
+    const pp = st.propia;
+    $('#pp-prenda').innerHTML = PRENDAS.map((x) => `<button type="button" data-v="${x}" aria-pressed="${pp.prenda === x}">${x}</button>`).join('');
+    $('#pp-tela').innerHTML = Object.entries(TENeg.TELAS).map(([k, t]) => `<button type="button" data-v="${k}" aria-pressed="${pp.tela === k}">${t}</button>`).join('');
+    $('#pp-colors').innerHTML = COLORES_PROPIA.map((c) => `<button type="button" role="radio" aria-checked="${c.nombre === pp.color}" aria-label="${c.nombre}" title="${c.nombre}" style="background:${c.hex}" data-c="${c.nombre}"></button>`).join('');
+    $('#pp-color-name').textContent = pp.color;
+    $('#pp-cant').value = pp.cantidad;
+    $$('#pp-prenda button').forEach((b) => b.addEventListener('click', () => { pp.prenda = b.dataset.v; renderStep1(); }));
+    $$('#pp-tela button').forEach((b) => b.addEventListener('click', () => { pp.tela = b.dataset.v; renderStep1(); }));
+    $$('#pp-colors button').forEach((b) => b.addEventListener('click', () => { pp.color = b.dataset.c; renderStep1(); }));
+    const tec = tecnicaActual(), claro = TENeg.esClaro(colorActual().hex);
+    let motivo = '';
+    if (!pp.tela) motivo = 'Elegí la tela y te decimos qué técnica va.';
+    else if (tec === 'sublimacion') motivo = 'Tu prenda es de poliéster claro: queda sublimada, sin relieve y no se sale.';
+    else if (pp.tela === 'poliester') motivo = 'La sublimación no se ve sobre colores oscuros: va en DTF.';
+    else if (pp.tela === 'nose') motivo = 'El DTF va sobre casi cualquier tela. Cuando la traigas la miramos y te confirmamos.';
+    else motivo = `La sublimación solo funciona sobre poliéster${claro ? '' : ' claro'}: en ${TENeg.TELAS[pp.tela].toLowerCase()} va en DTF.`;
+    $('#pp-tec').innerHTML = tec
+      ? `<span class="tec-chip tec-${tec}">Te sugerimos: ${TENeg.TECNICAS[tec].titulo}</span><small>${motivo}</small>`
+      : `<small>${motivo}</small>`;
+  }
   function renderStep1() {
+    // Modo: comprar la remera (primera opción) o traer la prenda
+    const propia = st.propia.on;
+    $$('#modo button').forEach((b) => b.setAttribute('aria-checked', String((b.dataset.modo === 'propia') === propia)));
+    $('#comprar-box').hidden = propia;
+    $('#propia-box').hidden = !propia;
+    $('#s1-title').textContent = propia ? 'Traé tu prenda' : 'Elegí tu remera';
+    $('#s1-lead').textContent = propia
+      ? 'Estampamos tu remera, buzo, camiseta o bolsa. Pagás solo la estampa.'
+      : 'Algodón, corte unisex. Después subís tu diseño y ves cómo queda.';
+    $('.steps [data-step="1"] span').textContent = propia ? 'Prenda' : 'Remera';
+    renderDescuento();
+    if (propia) { renderPropia(); renderVistas(); foto('espalda'); redraw(); return; }
     const models = $('#models');
     models.innerHTML = catalogo.length > 1 ? catalogo.map((m) => `<button type="button" class="model-card" role="radio" aria-checked="${m.id === st.modelo}" data-id="${esc(m.id)}"><span><strong>${esc(m.nombre)}</strong></span><small>desde ${money(m.precio)}</small></button>`).join('') : '';
     $$('.model-card', models).forEach((b) => b.addEventListener('click', () => { st.modelo = b.dataset.id; st.color = null; st.lineas = []; renderStep1(); }));
     const m = modeloActual();
-    if (!st.color || !m.colores.some((c) => c.nombre === st.color)) st.color = m.colores[0].nombre;
+    const cols = coloresDe(m);
+    if (!st.color || !cols.some((c) => c.nombre === st.color)) st.color = cols[0].nombre;
+    renderTecnica();
     const colors = $('#colors');
     const porColor = (c) => st.lineas.filter((l) => l.color === c).reduce((a, l) => a + l.cantidad, 0);
-    colors.innerHTML = m.colores.map((c) => `<button type="button" role="radio" aria-checked="${c.nombre === st.color}" aria-label="${esc(c.nombre)}${porColor(c.nombre) ? `, ${porColor(c.nombre)} elegidas` : ''}" title="${esc(c.nombre)}" style="background:${c.hex}" data-c="${esc(c.nombre)}">${porColor(c.nombre) ? `<i>${porColor(c.nombre)}</i>` : ''}</button>`).join('');
+    colors.innerHTML = cols.map((c) => `<button type="button" role="radio" aria-checked="${c.nombre === st.color}" aria-label="${esc(c.nombre)}${porColor(c.nombre) ? `, ${porColor(c.nombre)} elegidas` : ''}" title="${esc(c.nombre)}" style="background:${c.hex}" data-c="${esc(c.nombre)}">${porColor(c.nombre) ? `<i>${porColor(c.nombre)}</i>` : ''}</button>`).join('');
     $$('button', colors).forEach((b) => b.addEventListener('click', () => { st.color = b.dataset.c; renderStep1(); }));
     $('#color-name').textContent = st.color;
     const sizes = $('#sizes');
@@ -520,12 +607,13 @@
     // En modo vendedor se ve si hay stock (sin cantidades)
     const nivel = (t) => (window.TEVend ? TEVend.stock(m.id, st.color, t) : null);
     const NIV = { hay: 'hay', pocas: 'pocas', sin: 'sin stock' };
-    sizes.innerHTML = m.talles.map((t) => `<button type="button" class="${cant(t) ? 'has-qty' : ''} ${nivel(t) ? `st-${nivel(t)}` : ''}" data-t="${esc(t)}" aria-label="Sumar una remera ${esc(st.color)} talle ${esc(t)}${nivel(t) ? ` (${NIV[nivel(t)]})` : ''}${cant(t) ? ` (van ${cant(t)})` : ''}">${esc(t)}${nivel(t) ? `<small>${NIV[nivel(t)]}</small>` : ''}${cant(t) ? `<i aria-hidden="true">${cant(t)}</i>` : ''}</button>`).join('');
+    sizes.innerHTML = m.talles.map((t) => `<button type="button" class="${cant(t) ? 'has-qty' : ''} ${nivel(t) ? `st-${nivel(t)}` : ''}" data-t="${esc(t)}" aria-label="Sumar una remera ${esc(st.color)} talle ${esc(TENeg.talle(t))}${nivel(t) ? ` (${NIV[nivel(t)]})` : ''}${cant(t) ? ` (van ${cant(t)})` : ''}">${esc(t)}${TENeg.letra(t) ? `<em class="t-letra">${TENeg.letra(t)}</em>` : ''}${nivel(t) ? `<small>${NIV[nivel(t)]}</small>` : ''}${cant(t) ? `<i aria-hidden="true">${cant(t)}</i>` : ''}</button>`).join('');
     $$('button', sizes).forEach((b) => b.addEventListener('click', () => { sumarRemera(st.color, b.dataset.t, 1); renderStep1(); $(`#sizes button[data-t="${CSS.escape(b.dataset.t)}"]`)?.focus(); }));
     const aviso = avisoTalles(m);
     $('#sizes-precio').hidden = !aviso;
     $('#sizes-precio').textContent = aviso ? `Precio de la remera según el talle — ${aviso}.` : '';
     renderLineas();
+    renderDescuento();
     renderVistas();
     foto('espalda');
     redraw();
@@ -540,7 +628,7 @@
     $('#lineas-total').textContent = n ? `· ${n} ${n === 1 ? 'remera' : 'remeras'}` : '';
     $('#lineas-list').innerHTML = ls.map((l, i) => {
       const hex = (m.colores.find((c) => c.nombre === l.color) || {}).hex || '#ccc';
-      return `<li data-i="${i}"><span><i style="background:${hex}"></i>${esc(l.color)} · talle ${esc(l.talle)}</span>
+      return `<li data-i="${i}"><span><i style="background:${hex}"></i>${esc(l.color)} · talle ${esc(TENeg.talle(l.talle))}</span>
         <div class="qty"><button type="button" data-d="-1" aria-label="Una menos de ${esc(l.color)} talle ${esc(l.talle)}">${l.cantidad === 1 ? '🗑' : '−'}</button><input type="number" min="0" max="${MAX_REMERAS}" value="${l.cantidad}" inputmode="numeric" aria-label="Cantidad ${esc(l.color)} talle ${esc(l.talle)}"><button type="button" data-d="1" aria-label="Una más de ${esc(l.color)} talle ${esc(l.talle)}">+</button></div></li>`;
     }).join('');
     $$('#lineas-list li').forEach((li) => {
@@ -916,14 +1004,21 @@
         box.appendChild(fig);
       });
     });
+    const pp = st.propia, tec = tecnicaActual();
     $('#summary').innerHTML = `
-      <div><dt><b>Cada remera lleva</b></dt><dd></dd></div>
+      <div><dt><b>${pp.on ? 'Cada prenda lleva' : 'Cada remera lleva'}</b> <span class="tec-chip tec-${tec || 'dtf'}">${TENeg.TECNICAS[tec || 'dtf'].titulo}</span></dt><dd></dd></div>
       ${t.est.map((e) => `<div><dt>Estampa ${e.zona.toLowerCase()} ${cmTxt(e.ancho)} × ${cmTxt(e.alto)} cm</dt><dd>${money(e.precio)}</dd></div>`).join('')}
       <hr>
-      ${t.lineas.map((l) => `<div><dt>${l.cantidad} × ${esc(m.nombre)} ${esc(l.color)} talle ${esc(l.talle)} <small>(${money(l.unit)} c/u)</small></dt><dd>${money(l.unit * l.cantidad)}</dd></div>`).join('')}
+      ${t.lineas.map((l) => (l.propia
+        ? `<div><dt>${l.cantidad} × ${esc(pp.prenda.toLowerCase())} tuya (${esc(TENeg.TELAS[pp.tela] || '').toLowerCase()}, ${esc(pp.color.toLowerCase())}) <small>(solo estampa: ${money(l.unit)} c/u)</small></dt><dd>${money(l.unit * l.cantidad)}</dd></div>`
+        : `<div><dt>${l.cantidad} × ${esc(m.nombre)} ${esc(l.color)} talle ${esc(TENeg.talle(l.talle))} <small>(${money(l.unit)} c/u)</small></dt><dd>${money(l.unit * l.cantidad)}</dd></div>`)).join('')}
+      ${t.descuento ? `<div><dt>Subtotal</dt><dd>${money(t.subtotal)}</dd></div><div class="desc-row"><dt>Descuento por cantidad (${t.pct} %)</dt><dd>− ${money(t.descuento)}</dd></div>` : ''}
       <div class="profit"><dt><b>Total</b></dt><dd>${money(t.total)}</dd></div>
       ${senaMonto(t.total) ? `<div class="sena-row"><dt>Seña para confirmar</dt><dd>${money(senaMonto(t.total))}</dd></div>
       <div><dt>Resto al retirar</dt><dd>${money(t.total - senaMonto(t.total))}</dd></div>` : ''}`;
+    // Prenda propia: requisitos y aceptación antes de confirmar
+    $('#req-box').hidden = !pp.on;
+    $('#req-sub').hidden = tec !== 'sublimacion';
     const sena = senaMonto(t.total);
     $('#pay-help').innerHTML = sena
       ? `Para <b>confirmar</b> tu pedido se paga una seña de <b>${money(sena)}</b>${window.TEPago && TEPago.disponible(negocio) ? ' con Mercado Pago o' : ''} por transferencia${aliasPago() ? ` al alias <b>${esc(aliasPago())}</b>` : ''}. Te pasamos los datos al enviarlo. Producción en 3 a 5 días desde la seña.`
@@ -942,6 +1037,7 @@
     if ($('#o-web').value) { mostrarConfirmacion({ id: uid(), cliente: name, total: 0, sena: 0, items: [{ estampas: [] }] }, true); return; }
     if (Date.now() - paso3Desde < 3000) { err.textContent = 'Revisá tus datos y volvé a tocar «Enviar pedido».'; paso3Desde = 0; return; }
     if (!puedePedir()) { err.textContent = 'Ya enviaste varios pedidos en la última hora. Si necesitás otro, escribinos por WhatsApp.'; return; }
+    if (st.propia.on && !$('#o-req').checked) { err.textContent = 'Tildá que leíste las condiciones para traer tu prenda.'; $('#o-req').focus(); return; }
     const btn = $('#next-btn');
     btn.disabled = true;
     btn.textContent = 'Enviando…';
@@ -959,13 +1055,9 @@
       if (hayEn('espalda') || hayEn('manga')) files.push({ blob: await M.canvasToBlob(mockCompleto(800), 'image/jpeg', 0.9), name: 'mockup-completo.jpg' });
       const pedido = {
         id, origen: 'tienda', estado: 'sena', fecha: new Date().toISOString(),
-        cliente: name.slice(0, 80), telefono: tel, notas: $('#o-notes').value.trim().slice(0, 600), total: t.total,
+        cliente: name.slice(0, 80), telefono: tel, notas: notasPedido(t), total: t.total,
         sena: senaMonto(t.total), sena_pagada: false,
-        // Un renglón por color y talle; todas llevan las mismas estampas
-        items: lineasOrdenadas().map((l) => ({
-          modelo_id: modeloActual().id, color: l.color, talle: l.talle, cantidad: l.cantidad,
-          estampas: t.est.map((e) => ({ zona: e.zona, ancho: Math.round(e.ancho * 10) / 10, alto: Math.round(e.alto * 10) / 10, cantidad: 1, precio: e.precio, x: Math.round(e.d.x * 10) / 10, y: Math.round(e.d.y * 10) / 10 })),
-        })),
+        items: itemsPedido(t),
         imagenes: [], stock_descontado: false,
       };
       if (modo === 'nube') {
@@ -995,6 +1087,30 @@
       btn.disabled = false;
       btn.textContent = 'Enviar pedido';
     }
+  }
+
+  /* Renglones del pedido. Remeras: uno por color y talle, todas con las mismas estampas.
+     Prenda propia: un renglón de «Estampado en prenda del cliente» con la tela, el color y la técnica. */
+  function itemsPedido(t) {
+    const est = t.est.map((e) => ({ zona: e.zona, ancho: Math.round(e.ancho * 10) / 10, alto: Math.round(e.alto * 10) / 10, cantidad: 1, precio: e.precio, x: Math.round(e.d.x * 10) / 10, y: Math.round(e.d.y * 10) / 10 }));
+    if (st.propia.on) {
+      const pp = st.propia, tec = TENeg.TECNICAS[tecnicaActual() || 'dtf'];
+      return [{
+        tipo: 'libre', categoria: 'servicio', cantidad: pp.cantidad,
+        detalle: `${pp.prenda} del cliente, ${(TENeg.TELAS[pp.tela] || '').toLowerCase()}, ${pp.color.toLowerCase()} · ${tec.nombre} · ${est.map((e) => `${e.zona.toLowerCase()} ${cmTxt(e.ancho)}×${cmTxt(e.alto)} cm`).join(', ')}`.slice(0, 160),
+        ancho: est[0] ? est[0].ancho : 0, alto: est[0] ? est[0].alto : 0, precio: t.estampas, lista: t.estampas,
+        propia: { prenda: pp.prenda, tela: pp.tela, color: pp.color, tecnica: tecnicaActual() || 'dtf' }, estampas: est,
+      }];
+    }
+    return lineasOrdenadas().map((l) => ({ modelo_id: modeloActual().id, color: l.color, talle: l.talle, cantidad: l.cantidad, tecnica: tecnicaActual(), estampas: est }));
+  }
+  /* Notas: las del cliente, más el descuento por cantidad y la aceptación de la prenda propia */
+  function notasPedido(t) {
+    const extra = [];
+    if (t.descuento) extra.push(`Descuento por cantidad ${t.pct} % (− ${money(t.descuento)} sobre ${money(t.subtotal)}).`);
+    if (st.propia.on) extra.push('Trae su prenda: aceptó que no hay garantía sobre cómo reacciona la tela.');
+    const cli = $('#o-notes').value.trim();
+    return [...extra, cli].filter(Boolean).join(' ').slice(0, 600);
   }
 
   /* Modo demo: guarda el pedido en el panel de este dispositivo */
@@ -1028,8 +1144,10 @@
   /* Renglones del pedido para los mensajes de WhatsApp */
   function detallePedido(p) {
     const lines = [];
-    p.items.forEach((x) => lines.push(`• ${x.cantidad} × ${modeloActual().nombre} ${x.color}, talle ${x.talle}`));
-    p.items[0].estampas.forEach((e) => lines.push(`• Estampa ${e.zona.toLowerCase()} ${cmTxt(e.ancho)} × ${cmTxt(e.alto)} cm`));
+    p.items.forEach((x) => lines.push(x.propia
+      ? `• ${x.cantidad} × ${x.propia.prenda.toLowerCase()} mía (${(TENeg.TELAS[x.propia.tela] || '').toLowerCase()}, ${x.propia.color.toLowerCase()}) — ${TENeg.TECNICAS[x.propia.tecnica].nombre}`
+      : `• ${x.cantidad} × ${modeloActual().nombre} ${x.color}, talle ${TENeg.talle(x.talle)}`));
+    (p.items[0].estampas || []).forEach((e) => lines.push(`• Estampa ${e.zona.toLowerCase()} ${cmTxt(e.ancho)} × ${cmTxt(e.alto)} cm`));
     return lines;
   }
   function resumenTexto(p) {
@@ -1100,13 +1218,14 @@
     const t = totales();
     $('#buy-total').textContent = money(t.total);
     const n = cantidadTotal();
-    const parts = [`${n} ${n === 1 ? 'remera' : 'remeras'}`];
+    const parts = [`${n} ${unidad(n)}${st.propia.on ? (n === 1 ? ' tuya' : ' tuyas') : ''}`];
     if (t.est.length) parts.push(`${t.est.length} ${t.est.length === 1 ? 'estampa' : 'estampas'}`);
     $('#buy-detail').textContent = parts.join(' + ');
   }
 
   function next() {
     if (st.step === 1) {
+      if (st.propia.on && !st.propia.tela) { toast('Elegí de qué tela es tu prenda.'); $('#pp-tela button')?.focus(); return; }
       if (!cantidadTotal()) { toast('Tocá tu talle para sumar la remera.'); $('#sizes button')?.focus(); return; }
       goStep(2);
     } else if (st.step === 2) {
@@ -1138,6 +1257,11 @@
     if (window.TEVend) TEVend.prepararFormulario();
     const pedido = new URLSearchParams(location.search).get('color');
     if (pedido && catalogo[0].colores.some((c) => c.nombre === pedido)) st.color = pedido;
+    if (new URLSearchParams(location.search).get('modo') === 'propia') st.propia.on = true;
+    $$('#modo button').forEach((b) => b.addEventListener('click', () => { st.propia.on = b.dataset.modo === 'propia'; renderStep1(); }));
+    const ppCant = (v) => { st.propia.cantidad = clamp(Math.round(Number(v) || 1), 1, MAX_REMERAS); renderStep1(); };
+    $$('#pp-qty button').forEach((b) => b.addEventListener('click', () => ppCant(st.propia.cantidad + Number(b.dataset.d))));
+    $('#pp-cant').addEventListener('change', (e) => ppCant(e.target.value));
     const wa = whatsappNegocio();
     const contact = $('#contact-link');
     if (wa) contact.href = `https://wa.me/${wa}`;

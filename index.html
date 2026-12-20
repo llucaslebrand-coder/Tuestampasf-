@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Tu Estampa SF · Remeras personalizadas en Santa Fe</title>
-  <meta name="description" content="Remeras personalizadas con tu diseño en Santa Fe. Elegí color y talle, subí tu imagen y mirá cómo queda antes de pedirla. Estampado DTF de calidad.">
+  <title>Tu Estampa SF · Estampados DTF y sublimados en Santa Fe</title>
+  <meta name="description" content="Estampados DTF y sublimados en Santa Fe: remeras con tu diseño, estampas DTF, stickers UV, tazas y camisetas. Diseñá online, mirá cómo queda y pedila por WhatsApp.">
   <meta name="theme-color" content="#1b2a6e">
-  <meta property="og:title" content="Tu Estampa SF · Remeras personalizadas">
-  <meta property="og:description" content="Calidad, estilo y color en una sola remera. Diseñá la tuya online y pedila por WhatsApp.">
+  <meta property="og:title" content="Tu Estampa SF · Estampados DTF y sublimados">
+  <meta property="og:description" content="Estampados DTF y sublimados en Santa Fe. Diseñá tu remera online o traé tu prenda, y pedila por WhatsApp.">
   <meta property="og:type" content="website">
   <!-- Vista previa al compartir el enlace (WhatsApp, Instagram, Facebook).
        Si la web queda en otra dirección, cambiá "https://tuestampasf.llucaslebrand.workers.dev" en estas líneas. -->
@@ -29,6 +29,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="inicio.css">
   <script src="tienda/config.js" defer></script>
+  <script src="tienda/negocio.js" defer></script>
   <script src="vendor/supabase.min.js" defer></script>
   <script src="inicio.js" defer></script>
 </head>
@@ -50,18 +51,13 @@
       <nav class="home-nav" aria-label="Secciones">
         <a href="#remeras">Remeras</a>
         <a href="#dtf">Estampas</a>
-        <a href="#como">Cómo funciona</a>
+        <a href="#grupos">Para grupos</a>
         <a href="#precios">Precios</a>
         <a href="#contacto">Contacto</a>
       </nav>
       <a class="member-pill home-wa" data-wa href="#" target="_blank" rel="noopener" aria-label="Escribinos por WhatsApp">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.6Z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2.1-2.1l.8-1-1-2Z"/></svg>
         <b class="library-nav-label">WhatsApp</b>
-      </a>
-      <!-- Acceso del dueño: panel con stock, etiquetas, pedidos y herramientas -->
-      <a class="member-pill shop-admin" href="panel/index.html" aria-label="Ingresar como administrador" title="Ingresar como administrador">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-        <b class="library-nav-label">Administrador</b>
       </a>
     </header>
   </div>
@@ -72,7 +68,7 @@
     <section class="hero" id="inicio" aria-labelledby="hero-title">
       <div class="hero-inner">
         <div class="hero-text">
-          <p class="eyebrow">Sublimados personalizados · Santa Fe</p>
+          <p class="eyebrow">Estampados DTF y sublimados · Santa Fe</p>
           <h1 id="hero-title">Calidad, estilo y color <em>en lo que estampes</em></h1>
           <p class="hero-lead"><b>¿Qué necesitás?</b> Elegí y te llevamos paso a paso.</p>
           <!-- Las dos opciones al mismo nivel: remera estampada o solo el DTF -->
@@ -93,7 +89,7 @@
               <span class="choice-go" aria-hidden="true">→</span>
             </a>
           </div>
-          <p class="hero-wa">¿Tenés una duda? <a data-wa href="#" target="_blank" rel="noopener">Escribinos por WhatsApp</a></p>
+          <p class="hero-wa">¿Ya tenés la prenda? <a href="tienda/index.html?modo=propia">Traela y pagás solo la estampa</a>.<br>¿Tenés una duda? <a data-wa href="#" target="_blank" rel="noopener">Escribinos por WhatsApp</a></p>
         </div>
         <div class="hero-art">
           <div class="hero-logo">
@@ -110,10 +106,32 @@
       <div class="section-head">
         <p class="eyebrow">Nuestras remeras</p>
         <h2 id="remeras-title">Elegí tu color</h2>
-        <p>Algodón, corte unisex, talles del 1 al 10. Tocá una para empezar a diseñarla.</p>
+        <p>Algodón, corte unisex, <b>talles S al 7XL</b> (del 1 al 10). Estampado <b>DTF</b>: va en cualquier color, también oscuros. Tocá una para empezar a diseñarla.</p>
       </div>
       <div class="color-grid" id="color-grid">
         <!-- Se completa desde inicio.js con el catálogo del panel -->
+      </div>
+    </section>
+
+    <!-- ===================== TÉCNICAS ===================== -->
+    <section class="home-section" id="tecnicas" aria-labelledby="tecnicas-title">
+      <div class="section-head">
+        <p class="eyebrow">Dos técnicas</p>
+        <h2 id="tecnicas-title">¿DTF o sublimado? Elegimos la que va con tu prenda</h2>
+      </div>
+      <div class="tec-cards">
+        <article class="tec-card">
+          <span class="tec-chip">Estampado DTF</span>
+          <h3>Para algodón y cualquier color</h3>
+          <p>Se imprime tu diseño en un film y se fija a la tela con calor. Va sobre algodón, mezclas y poliéster, <b>también en colores oscuros</b>, con colores vivos y blanco de verdad.</p>
+          <p class="tec-ideal">Ideal: remeras de algodón, buzos, prendas negras o de color.</p>
+        </article>
+        <article class="tec-card">
+          <span class="tec-chip tec-sublimacion">Sublimado</span>
+          <h3>Para poliéster claro</h3>
+          <p>La tinta se mete dentro de la fibra con el calor: <b>no se siente al tacto</b>, no se sale y no se cuartea. Solo funciona sobre poliéster blanco o claro.</p>
+          <p class="tec-ideal">Ideal: camisetas deportivas, tazas, termos y prendas de poliéster blancas.</p>
+        </article>
       </div>
     </section>
 
@@ -132,6 +150,60 @@
           <li><b>Precio al instante</b> mientras armás tu pedido</li>
         </ul>
       </div>
+    </section>
+
+    <!-- ===================== PARA QUIÉN ===================== -->
+    <section class="home-section" id="grupos" aria-labelledby="grupos-title">
+      <div class="section-head">
+        <p class="eyebrow">Pedidos grandes</p>
+        <h2 id="grupos-title">Para quién</h2>
+        <p>Cuantas más prendas, menos pagás cada una. Contanos qué necesitás y te pasamos el precio.</p>
+      </div>
+      <div class="grupo-grid">
+        <article class="grupo-card" data-grupo="egresados">
+          <span class="grupo-ico" aria-hidden="true">🎓</span>
+          <h3>Egresados</h3>
+          <p>Remeras y buzos de la promo con el nombre de cada uno.</p>
+          <a class="grupo-wa" data-grupo-wa="egresados" href="#" target="_blank" rel="noopener"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.6Z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2.1-2.1l.8-1-1-2Z"/></svg><span>Cotizar por WhatsApp</span></a>
+        </article>
+        <article class="grupo-card" data-grupo="equipos">
+          <span class="grupo-ico" aria-hidden="true">⚽</span>
+          <h3>Equipos y clubes</h3>
+          <p>Camisetas con nombre y número, remeras de entrenamiento y de la hinchada.</p>
+          <a class="grupo-wa" data-grupo-wa="equipos" href="#" target="_blank" rel="noopener"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.6Z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2.1-2.1l.8-1-1-2Z"/></svg><span>Cotizar por WhatsApp</span></a>
+        </article>
+        <article class="grupo-card" data-grupo="empresas">
+          <span class="grupo-ico" aria-hidden="true">🏢</span>
+          <h3>Empresas</h3>
+          <p>Remeras de trabajo y uniformes con tu logo, en todos los talles.</p>
+          <a class="grupo-wa" data-grupo-wa="empresas" href="#" target="_blank" rel="noopener"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.6Z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2.1-2.1l.8-1-1-2Z"/></svg><span>Cotizar por WhatsApp</span></a>
+        </article>
+        <article class="grupo-card" data-grupo="eventos">
+          <span class="grupo-ico" aria-hidden="true">🎉</span>
+          <h3>Eventos</h3>
+          <p>Cumpleaños, despedidas, viajes, maratones y peñas.</p>
+          <a class="grupo-wa" data-grupo-wa="eventos" href="#" target="_blank" rel="noopener"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.6Z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2.1-2.1l.8-1-1-2Z"/></svg><span>Cotizar por WhatsApp</span></a>
+        </article>
+      </div>
+    </section>
+
+    <!-- ===================== OTROS PRODUCTOS (se prenden y apagan en el panel) ===================== -->
+    <section class="home-section" id="otros" aria-labelledby="otros-title" hidden>
+      <div class="section-head">
+        <p class="eyebrow">Sublimados</p>
+        <h2 id="otros-title">Otros productos</h2>
+        <p>También sublimamos con tu diseño, tu foto o tu logo.</p>
+      </div>
+      <div class="otros-grid" id="otros-grid"><!-- Se completa desde inicio.js --></div>
+    </section>
+
+    <!-- ===================== GALERÍA (fotos reales cargadas en el panel; oculta si no hay) ===================== -->
+    <section class="home-section" id="trabajos" aria-labelledby="trabajos-title" hidden>
+      <div class="section-head">
+        <p class="eyebrow">Hechos por nosotros</p>
+        <h2 id="trabajos-title">Galería de trabajos</h2>
+      </div>
+      <div class="galeria" id="galeria"><!-- Se completa desde inicio.js --></div>
     </section>
 
     <!-- ===================== CÓMO FUNCIONA ===================== -->
@@ -166,13 +238,19 @@
           <p class="eyebrow">Precios claros</p>
           <h2 id="precios-title">Pagás la remera y el tamaño de tu estampa</h2>
           <p>El precio de cada estampa depende de su tamaño en centímetros. Mientras diseñás, ves el total al instante.</p>
+          <div class="cant-tabla" id="cant-tabla">
+            <h3>Precio por cantidad</h3>
+            <table><thead><tr><th scope="col">Llevando</th><th scope="col">Descuento</th></tr></thead>
+              <tbody id="cant-filas"><tr><td>10 o más prendas</td><td>5 % menos</td></tr><tr><td>20 o más prendas</td><td>10 % menos</td></tr></tbody></table>
+            <p>Se aplica solo en la tienda al sumar las prendas del pedido.</p>
+          </div>
           <a class="btn-primary" href="tienda/index.html">Calcular la mía <span aria-hidden="true">→</span></a>
         </div>
         <dl class="price-card" id="price-card">
           <div class="price-main"><dt>Remera</dt><dd id="p-remera">$ 20.000</dd></div>
-          <div><dt>Estampa logo pecho <small>9 × 9 cm</small></dt><dd id="p-chica">—</dd></div>
-          <div><dt>Estampa mediana <small>20 × 20 cm</small></dt><dd id="p-mediana">—</dd></div>
-          <div><dt>Estampa grande <small>28 × 28 cm</small></dt><dd id="p-grande">—</dd></div>
+          <div><dt>Estampa logo pecho <small>9 × 9 cm</small></dt><dd id="p-chica">$ 2.000</dd></div>
+          <div><dt>Estampa mediana <small>20 × 20 cm</small></dt><dd id="p-mediana">$ 4.000</dd></div>
+          <div><dt>Estampa grande <small>28 × 28 cm</small></dt><dd id="p-grande">$ 6.000</dd></div>
           <p class="price-note">Precios por estampa, para diseños cuadrados. Reservás con una seña de $10.000 por transferencia y el resto lo pagás al retirar.</p>
         </dl>
       </div>
@@ -185,10 +263,10 @@
         <div>
           <p class="eyebrow">Hablemos</p>
           <h2 id="contacto-title">¿Tenés una idea? La estampamos.</h2>
-          <p>Remeras para vos, para regalar, para tu equipo, tu evento o tu emprendimiento.</p>
+          <p>Estampados DTF y sublimados para vos, para regalar, para tu equipo, tu evento o tu emprendimiento.</p>
         </div>
         <ul class="contact-links">
-          <li><a data-wa href="#" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.6Z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2.1-2.1l.8-1-1-2Z"/></svg><span><small>WhatsApp</small><b id="wa-text">342 599-0005</b></span></a></li>
+          <li><a data-wa href="#" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.6Z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2.1-2.1l.8-1-1-2Z"/></svg><span><small>WhatsApp</small><b id="wa-text">342 479-0005</b></span></a></li>
           <li><a href="https://www.instagram.com/tuestampasf" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".6" fill="currentColor"/></svg><span><small>Instagram</small><b>@tuestampasf</b></span></a></li>
           <li><a href="https://www.tiktok.com/@tuestampasf" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v11.5a3.5 3.5 0 1 1-3.5-3.5"/><path d="M14 3a5 5 0 0 0 5 5"/></svg><span><small>TikTok</small><b>@tuestampasf</b></span></a></li>
           <li><span class="contact-static"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span><small>Dónde estamos</small><b>Santa Fe, Argentina</b></span></span></li>
@@ -198,8 +276,9 @@
   </main>
 
   <footer class="home-footer">
-    <p><b>Tu Estampa SF</b> · Sublimados personalizados</p>
-    <p><a href="tienda/index.html">Hacé tu remera</a> · <a href="tienda/dtf.html">Imprimí tu estampa (DTF)</a> · <a href="tienda/stickers.html">Stickers UV</a> · <a href="panel/index.html">Administrador</a></p>
+    <p><b>Tu Estampa SF</b> · Estampados DTF y sublimados · Santa Fe</p>
+    <p><a href="tienda/index.html">Hacé tu remera</a> · <a href="tienda/dtf.html">Imprimí tu estampa (DTF)</a> · <a href="tienda/stickers.html">Stickers UV</a></p>
+    <p><a class="admin-link" href="panel/index.html" rel="nofollow">Administrador</a></p>
   </footer>
 
   <!-- Botón fijo para empezar a diseñar (celular) -->

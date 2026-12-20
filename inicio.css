@@ -17,7 +17,6 @@ body.home { padding-bottom: 0; }
 .home-nav a:hover { background: #ffffff1f; opacity: 1; }
 .home-nav a:focus-visible { outline: 2px solid #fff; }
 .home-wa { margin-left: 10px; }
-.shop-admin { margin-left: 6px; opacity: .85; }
 
 /* ---------- Botones ---------- */
 .btn-primary, .btn-ghost {
@@ -233,4 +232,50 @@ body.home { padding-bottom: 0; }
   .hero-choices { grid-template-columns: 1fr; max-width: 560px; }
   .choice { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto; align-items: center; padding: 14px 16px; }
   .choice-go { grid-column: auto; }
+}
+
+/* ---------- Técnicas: DTF y sublimado ---------- */
+.tec-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; max-width: 920px; margin: 0 auto; }
+.tec-card { padding: 22px; border: 1px solid var(--line); border-radius: 20px; background: #fff; }
+.tec-card h3 { margin: 12px 0 6px; color: var(--navy); font-size: 19px; }
+.tec-card p { margin: 0 0 8px; color: var(--muted); font-size: 15px; line-height: 1.55; }
+.tec-card .tec-ideal { margin: 0; color: var(--ink); font-size: 14px; font-weight: 600; }
+.tec-chip { display: inline-block; padding: 4px 11px; border-radius: 999px; background: var(--navy); color: #fff; font-size: 12.5px; font-weight: 800; }
+.tec-chip.tec-sublimacion { background: #0f7d6b; }
+
+/* ---------- Para quién ---------- */
+.grupo-grid, .otros-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.otros-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grupo-card, .otro-card { display: flex; flex-direction: column; padding: 20px; border: 1px solid var(--line); border-radius: 20px; background: #fff; }
+.grupo-ico { font-size: 30px; line-height: 1; }
+.otro-ico { color: var(--brand); }
+.grupo-card h3, .otro-card h3 { margin: 10px 0 6px; color: var(--navy); font-size: 18px; }
+.grupo-card p, .otro-card p { margin: 0 0 14px; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+.otro-card .otro-precio { color: var(--ink); font-size: 15px; }
+.grupo-wa { display: inline-flex; align-items: center; justify-content: center; gap: 7px; margin-top: auto; min-height: 44px; padding: 0 14px; border-radius: 12px; background: #1f9d55; color: #fff; font-weight: 700; font-size: 14px; text-decoration: none; }
+.grupo-wa:hover { background: #17834a; }
+.grupo-wa:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+
+/* ---------- Galería de trabajos ---------- */
+.galeria { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.galeria figure { margin: 0; overflow: hidden; border-radius: 16px; background: #eceef2; }
+.galeria img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.galeria figcaption { padding: 8px 10px; color: var(--muted); font-size: 13px; }
+
+/* ---------- Precio por cantidad ---------- */
+.cant-tabla { margin: 18px 0; padding: 14px 16px; border-radius: 16px; background: #fff; border: 1px solid var(--line); }
+.cant-tabla h3 { margin: 0 0 8px; color: var(--navy); font-size: 16px; }
+.cant-tabla table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.cant-tabla th { padding: 4px 0; color: var(--muted); font-size: 12px; font-weight: 700; text-align: left; text-transform: uppercase; letter-spacing: .04em; }
+.cant-tabla td { padding: 7px 0; border-top: 1px solid var(--line); color: var(--ink); }
+.cant-tabla td:last-child { color: #135c2f; font-weight: 800; text-align: right; }
+.cant-tabla th:last-child { text-align: right; }
+.cant-tabla p { margin: 8px 0 0 !important; font-size: 13px !important; color: var(--muted) !important; }
+
+@media (max-width: 960px) {
+  .grupo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .otros-grid, .galeria { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .tec-cards, .grupo-grid, .otros-grid { grid-template-columns: 1fr; }
 }

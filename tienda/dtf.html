@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="tienda.css">
   <link rel="stylesheet" href="dtf.css">
   <script src="config.js" defer></script>
+  <script src="negocio.js" defer></script>
   <script src="../vendor/supabase.min.js" defer></script>
   <script src="pago.js" defer></script>
   <script src="vendedor.js" defer></script>
@@ -46,10 +47,6 @@
       <a class="member-pill shop-contact" id="contact-link" href="#" target="_blank" rel="noopener" aria-label="Escribinos por WhatsApp">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.6Z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2.1-2.1l.8-1-1-2Z"/></svg>
         <b class="library-nav-label">Consultas</b>
-      </a>
-      <a class="member-pill shop-admin" href="../panel/index.html" aria-label="Ingresar como administrador" title="Ingresar como administrador">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-        <b class="library-nav-label">Administrador</b>
       </a>
     </header>
   </div>
@@ -122,6 +119,9 @@
       </div>
     </section>
   </main>
+
+  <!-- Pie: acceso discreto del dueño al panel -->
+  <footer class="shop-foot"><span>Tu Estampa SF · Estampados DTF y sublimados</span><a class="admin-link" href="../panel/index.html" rel="nofollow">Administrador</a></footer>
 
   <!-- Barra inferior con el precio -->
   <div class="buybar" id="buybar">

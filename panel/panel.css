@@ -491,3 +491,16 @@ input.dtfm-name { padding: 6px 8px; border: 1px solid var(--line); border-radius
 @media (max-width: 520px) { .pr-res strong { font-size: 18px; } .pr-res > div { padding: 10px 8px; } }
 .pr-noentra { padding: 12px 14px; border-radius: 14px; background: #fff1ef; border: 1px solid #f3b8af; color: #8a1c10; line-height: 1.45; }
 .is-disabled { opacity: .5; }
+
+/* ---------- Ajustes de la tienda: descuentos, otros productos y galería ---------- */
+.wa-fijo { display: block; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; font-size: 17px; letter-spacing: .02em; }
+.desc-row-ed, .otro-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.desc-row-ed input { width: 72px; margin: 0 4px; }
+.otro-row input[type="number"] { width: 110px; margin-left: 4px; }
+.otro-row .tienda-switch { min-width: 220px; }
+.gal-panel { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.gal-panel figure { margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.gal-panel img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
+.gal-panel input { width: 100%; margin: 6px 0; font-size: 13px; }
+.gal-panel figure > div { display: flex; justify-content: space-between; }
+.mf-tela { margin: 4px 0 8px; }

@@ -115,7 +115,14 @@
           if (r.clave === 'cotizador') cot = { ...COTIZADOR_INICIAL, ...r.valor };
           if (r.clave === 'tienda') negocio = r.valor || {};
         });
-      } catch (e) { console.warn('No se pudo leer la configuración; se usan los valores de siempre', e); }
+        if (window.TENeg) TENeg.guardarCache({ ...(TENeg.leerCache() || {}), cotizador: cot, tienda: negocio });
+      } catch (e) {
+        // La base falla o tarda: los últimos precios que llegaron (nunca precios vacíos)
+        console.warn('No se pudo leer la configuración; se usan los últimos precios guardados', e);
+        const c = window.TENeg && TENeg.leerCache();
+        if (c && c.cotizador) cot = { ...COTIZADOR_INICIAL, ...c.cotizador };
+        if (c && c.tienda) negocio = c.tienda;
+      }
       return;
     }
     try {
@@ -141,7 +148,7 @@
   const GAP = 0.5;   // separación entre diseños para poder recortarlos (cm)
   const aliasPago = () => negocio.alias || CFG.alias || '';
   const senaDe = (total) => Math.min(Number(negocio.sena ?? CFG.sena ?? 0) || 0, total);
-  const whatsappNegocio = () => waNumber(negocio.whatsapp || CFG.whatsapp);
+  const whatsappNegocio = () => waNumber(CFG.whatsapp);   // un solo número: tienda/config.js
 
   /* =========================================================
      3. DISEÑOS

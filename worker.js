@@ -15,7 +15,7 @@
      MP_ACCESS_TOKEN       Access Token de producción de Mercado Pago
      SUPABASE_SECRET_KEY   clave secreta (sb_secret_…) o service_role de Supabase
    Opcional, para que te llegue un WhatsApp cuando entra un pago (CallMeBot):
-     AVISO_WA_TEL          tu número con código de país, ej. 5493425990005
+     AVISO_WA_TEL          tu número con código de país, ej. 5493424790005
      AVISO_WA_KEY          la apikey que te manda CallMeBot
    ========================================================== */
 const SUPABASE_URL = 'https://mqbmmzoutrexqebszpqt.supabase.co';

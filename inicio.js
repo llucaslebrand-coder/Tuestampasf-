@@ -1,7 +1,10 @@
 /* ==========================================================
    Página de inicio de Tu Estampa SF
    - Colores y precios desde el panel (Supabase o este dispositivo).
-   - Enlaces de WhatsApp con el número del negocio.
+   - Enlaces de WhatsApp con el número del negocio (tienda/config.js).
+   - Precios de respaldo: si la base falla o tarda, los últimos guardados.
+   - Precio por cantidad, «Para quién», otros productos y galería
+     (todo editable en Panel → Ajustes → Tienda).
    - Chispas del header y botón fijo en celular.
    ========================================================== */
 (function () {
@@ -42,8 +45,15 @@
           if (r.clave === 'cotizador') cotizador = { ...COTIZADOR, ...r.valor };
           if (r.clave === 'tienda') tienda = r.valor || {};
         });
+        if (window.TENeg) TENeg.guardarCache({ modelos: mods && mods.length ? mods : null, cotizador, tienda });
         return { modelo, cotizador, tienda };
-      } catch (e) { console.warn('Supabase no disponible', e); }
+      } catch (e) {
+        // La base falla o tarda: se usan los últimos precios que llegaron
+        console.warn('Supabase no disponible; se usan los últimos precios guardados', e);
+        const c = cacheGuardada();
+        if (c) return c;
+        return { modelo, cotizador, tienda };
+      }
     }
     try {
       const d = JSON.parse(localStorage.getItem('te_panel_data_v1') || 'null');
@@ -53,6 +63,17 @@
       if (d && d.config && d.config.tienda) tienda = d.config.tienda;
     } catch (e) { /* sin datos del panel */ }
     return { modelo, cotizador, tienda };
+  }
+
+  /* Últimos datos que llegaron de la base (precios de respaldo) */
+  function cacheGuardada() {
+    const c = window.TENeg ? TENeg.leerCache() : null;
+    if (!c) return null;
+    return {
+      modelo: c.modelos && c.modelos.length ? c.modelos[0] : { precio: 20000, colores: COLORES },
+      cotizador: { ...COTIZADOR, ...(c.cotizador || {}) },
+      tienda: c.tienda || {},
+    };
   }
 
   function precioEstampa(c, ancho, alto) {
@@ -114,20 +135,67 @@
     $('#p-grande').textContent = money(precioEstampa(cotizador, 28, 28));
   }
 
+  /* Tabla de precio por cantidad */
+  function renderCantidad(tienda) {
+    const d = TENeg.descuentos(tienda);
+    $('#cant-tabla').hidden = !d.length;
+    $('#cant-filas').innerHTML = d.map((x) => `<tr><td>${x.desde} o más prendas</td><td>${String(x.pct).replace('.', ',')} % menos</td></tr>`).join('');
+  }
+
+  /* «Para quién»: cada grupo con su mensaje de WhatsApp ya escrito */
+  function renderGrupos(wa) {
+    TENeg.GRUPOS.forEach((g) => {
+      const a = $(`[data-grupo-wa="${g.id}"]`);
+      if (a) a.href = wa ? `https://wa.me/${wa}?text=${encodeURIComponent(g.msg)}` : 'https://www.instagram.com/tuestampasf';
+    });
+  }
+
+  /* Otros productos sublimables (los activos en el panel) */
+  const ICONOS = {
+    taza: '<svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M9 12h24v22a6 6 0 0 1-6 6H15a6 6 0 0 1-6-6Z"/><path d="M33 17h4a5 5 0 0 1 0 10h-4"/><path d="M15 5c0 2 2 2 2 4M21 5c0 2 2 2 2 4M27 5c0 2 2 2 2 4" stroke-linecap="round"/></svg>',
+    termo: '<svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="16" y="4" width="16" height="7" rx="2"/><path d="M15 11h18v29a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4Z"/><path d="M15 20h18M15 33h18"/></svg>',
+    camiseta: '<svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M17 6 8 11 4 21l7 3v18h26V24l7-3-4-10-9-5c-1 3-4 5-7 5s-6-2-7-5Z"/><text x="24" y="35" text-anchor="middle" font-size="12" font-weight="800" fill="currentColor" stroke="none" font-family="Inter, Arial">10</text></svg>',
+  };
+  function renderOtros(tienda, wa) {
+    const lista = TENeg.otros(tienda).filter((o) => o.on);
+    $('#otros').hidden = !lista.length;
+    $('#otros-grid').innerHTML = lista.map((o) => `<article class="otro-card">
+        <span class="otro-ico" aria-hidden="true">${ICONOS[o.icono] || ''}</span>
+        <h3>${esc(o.nombre)}</h3>
+        <p>${esc(o.texto)}</p>
+        <p class="otro-precio">${Number(o.precio) > 0 ? `Desde <b>${money(o.precio)}</b>` : 'Consultá el precio'}</p>
+        <a class="grupo-wa" href="${wa ? `https://wa.me/${wa}?text=${encodeURIComponent('¡Hola Tu Estampa SF! ' + o.msg)}` : 'https://www.instagram.com/tuestampasf'}" target="_blank" rel="noopener">Consultar por WhatsApp</a>
+      </article>`).join('');
+  }
+
+  /* Galería de trabajos: fotos reales cargadas en el panel. Sin fotos, la sección no se muestra. */
+  function renderGaleria(tienda) {
+    const fotos = ((tienda && tienda.galeria) || []).filter((f) => f && f.url);
+    $('#trabajos').hidden = !fotos.length;
+    $('#galeria').innerHTML = fotos.map((f) => `<figure><img src="${esc(f.url)}" alt="${esc(f.texto || 'Trabajo de Tu Estampa SF')}" loading="lazy" decoding="async" width="600" height="600">${f.texto ? `<figcaption>${esc(f.texto)}</figcaption>` : ''}</figure>`).join('');
+  }
+
+  function pintarTodo({ modelo, cotizador, tienda }, wa) {
+    renderColores(modelo.colores && modelo.colores.length ? modelo.colores : COLORES);
+    pintarPrecios(modelo, cotizador);
+    renderCantidad(tienda);
+    renderOtros(tienda, wa);
+    renderGaleria(tienda);
+  }
+
   async function init() {
     sparks();
     stickyCta();
-    renderColores(COLORES);
-    pintarPrecios({ precio: 20000 }, COTIZADOR);
-    const { modelo, cotizador, tienda } = await cargarDatos();
-    renderColores(modelo.colores && modelo.colores.length ? modelo.colores : COLORES);
-    pintarPrecios(modelo, cotizador);
-    const wa = waNumber(tienda.whatsapp || CFG.whatsapp);
+    const wa = waNumber(CFG.whatsapp);   // un solo número: tienda/config.js
     $$('[data-wa]').forEach((a) => {
-      if (wa) a.href = `https://wa.me/${wa}?text=${encodeURIComponent('¡Hola Tu Estampa SF! Quería consultar por una remera personalizada.')}`;
+      if (wa) a.href = `https://wa.me/${wa}?text=${encodeURIComponent('¡Hola Tu Estampa SF! Quería consultar por un estampado.')}`;
       else a.href = 'https://www.instagram.com/tuestampasf';
     });
     if (wa) $('#wa-text').textContent = waPretty(wa);
+    renderGrupos(wa);
+    // Primero lo último guardado (o los valores de siempre): nunca hay precios vacíos mientras carga
+    pintarTodo(cacheGuardada() || { modelo: { precio: 20000, colores: COLORES }, cotizador: COTIZADOR, tienda: {} }, wa);
+    pintarTodo(await cargarDatos(), wa);
   }
 
   document.addEventListener('DOMContentLoaded', init);

@@ -608,7 +608,7 @@
         <div class="row-actions" style="justify-content:flex-start;margin-top:12px">
           <button type="button" class="panel-btn primary" data-act="wa">Enviar a mi WhatsApp</button>
           <button type="button" class="panel-btn" data-act="copy">⧉ Copiar lista</button></div>
-        <p class="field-help">Se manda al WhatsApp del negocio cargado en Ajustes → Tienda${(Store.data.config.tienda || {}).whatsapp ? ` (${esc(Store.data.config.tienda.whatsapp)})` : ' (todavía no hay número cargado)'}. Desde ahí lo reenviás al proveedor.</p></section>` : ''}`;
+        <p class="field-help">Se manda al WhatsApp del negocio (${esc(waNegocioLindo())}). Desde ahí lo reenviás al proveedor.</p></section>` : ''}`;
     $('#rp-min', el).addEventListener('change', (e) => { reponerConMinimo = e.target.checked; refresh(); });
     $$('[data-ped]', el).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); pedidoDetalle(a.dataset.ped); }));
     $$('[data-llego]', el).forEach((b) => b.addEventListener('click', async () => {
@@ -625,9 +625,8 @@
     }));
     // Abre WhatsApp con la lista lista para mandarte a tu propio número
     $$('[data-act="wa"]', el).forEach((b) => b.addEventListener('click', () => {
-      const tel = (Store.data.config.tienda || {}).whatsapp;
-      const link = waLink(tel, listaProveedor(aPedir));
-      if (!link) { toast('Cargá tu WhatsApp en Ajustes → Tienda para poder enviarte la lista.', true); return; }
+      const link = waLink(waNegocio(), listaProveedor(aPedir));
+      if (!link) { toast('Falta el WhatsApp del negocio en tienda/config.js.', true); return; }
       window.open(link, '_blank', 'noopener');
     }));
     el.querySelector('[data-act="csv"]').addEventListener('click', () => {
@@ -1048,6 +1047,8 @@ function autorizar() {
      ========================================================= */
   let pedidoFiltro = 'activos';
 
+  /* Talle con su letra: «3 (L)» */
+  const talleTxt = (t) => (window.TENeg ? TENeg.talle(t) : String(t));
   function itemsResumen(p) {
     return (p.items || []).map((it) => {
       if (it.tipo === 'libre') return `${it.cantidad}× ${textoLibre(it)}`;
@@ -1062,7 +1063,7 @@ function autorizar() {
       }
       const m = modeloDe(it.modelo_id);
       const est = (it.estampas || []).map((e) => `${e.zona} ${num(e.ancho, 1)}×${num(e.alto, 1)} cm`).join(', ');
-      return `${it.cantidad}× ${m ? m.nombre : 'Remera'} ${it.color} T${it.talle}${est ? ` — ${est}` : ''}`;
+      return `${it.cantidad}× ${m ? m.nombre : 'Remera'} ${it.color} T${talleTxt(it.talle)}${est ? ` — ${est}` : ''}`;
     });
   }
 
@@ -1683,6 +1684,9 @@ fb.addEventListener('click', async () => {
     else if (!silencioso) toast('Stock descontado.');
   }
 
+  /* WhatsApp del negocio: un solo número, guardado en tienda/config.js */
+  const waNegocio = () => String((window.TIENDA_CONFIG || {}).whatsapp || '').replace(/\D/g, '');
+  const waNegocioLindo = () => { const d = waNegocio().replace(/^549?/, ''); return d.length === 10 ? `${d.slice(0, 3)} ${d.slice(3, 6)}-${d.slice(6)}` : d || 'sin cargar'; };
   function waLink(tel, text) {
     let n = String(tel || '').replace(/\D/g, '');
     if (!n) return null;
@@ -1704,6 +1708,11 @@ fb.addEventListener('click', async () => {
     (p.items || []).forEach((it) => {
       if (it.tipo === 'libre') {
         // Stickers o DTF con medida: el film que usan; el estampado sobre prenda del cliente no tiene costo de material
+        // Prenda del cliente pedida en la tienda: el film de cada estampa
+        if (it.categoria === 'servicio' && Array.isArray(it.estampas)) {
+          it.estampas.forEach((e) => { dtf += (Number(e.ancho) || 0) * (Number(e.alto) || 0) * costoCm2 * (Number(it.cantidad) || 1); });
+          return;
+        }
         if ((it.categoria === 'uv' || it.categoria === 'dtf') && it.ancho > 0 && it.alto > 0) {
           const uv = it.categoria === 'uv';
           const cm2 = (uv ? Number(c.uvCosto) || 12000 : c.metro) / ((uv ? Number(c.uvRollo) || 27 : c.ancho) * 100) * (1 + c.merma / 100);
@@ -2123,7 +2132,7 @@ fb.addEventListener('click', async () => {
     const linea = (y, gris = 0.75, w = 0.4) => items.push({ t: 'linea', x: x0, y, x2: x1, gris, w });
     const t = Store.data.config.tienda || {};
     const cfgT = window.TIENDA_CONFIG || {};
-    const wa = t.whatsapp || cfgT.whatsapp || '';
+    const wa = waNegocio();   // un solo número: tienda/config.js
     const ig = String(t.instagram || cfgT.instagram || 'tuestampasf').replace(/^@/, '');
     const web = location.host || 'tuestampasf.llucaslebrand.workers.dev';
     // Banda azul de arriba con el logo
@@ -3743,6 +3752,7 @@ fb.addEventListener('click', async () => {
   /* =========================================================
      10. MODELOS Y PRECIOS
      ========================================================= */
+  const telaDe = (m) => (((Store.data.config.tienda || {}).telas || {})[m.id]) || 'algodon';
   function renderModelos(el) {
     el.innerHTML = head('Modelos y precios', 'Cada modelo tiene sus colores, talles, costo y precio. Al agregar colores o talles se crean solos los códigos de barra nuevos.',
       '<button type="button" class="panel-btn primary" data-act="new">＋ Nuevo modelo</button>') + `
@@ -3753,6 +3763,13 @@ fb.addEventListener('click', async () => {
         return `<section class="box ${visible ? '' : 'is-off'}"><h2>${esc(m.nombre)} <small class="field-help">· sigla ${esc(m.sigla)}</small>${visible ? '' : ' <span class="badge st-cancelado">Oculto en la tienda</span>'}</h2>
           <label class="tienda-switch"><input type="checkbox" data-vis="${m.id}" ${visible ? 'checked' : ''}><span>Mostrar en la tienda</span></label>
           <p class="field-help" style="margin:4px 0 8px">${visible ? 'Los clientes lo ven y lo pueden pedir.' : 'Los clientes no lo ven. Sigue en el stock, la consulta rápida y los pedidos que cargás vos.'}</p>
+          ${(() => {
+            const tela = telaDe(m), tec = tela === 'poliester' ? 'sublimacion' : 'dtf';
+            const oscuros = tela === 'poliester' ? m.colores.filter((c) => !TENeg.esClaro(c.hex)) : [];
+            return `<label class="field mf-tela"><span class="field-label">Tela · técnica en la tienda</span>
+              <select data-tela="${m.id}"><option value="algodon" ${tela === 'algodon' ? 'selected' : ''}>Algodón → Estampado DTF</option><option value="mezcla" ${tela === 'mezcla' ? 'selected' : ''}>Mezcla → Estampado DTF</option><option value="poliester" ${tela === 'poliester' ? 'selected' : ''}>Poliéster → Sublimado (solo colores claros)</option></select></label>
+              ${oscuros.length ? `<p class="field-help">Para sublimar, la tienda ofrece solo los colores claros. No se muestran: ${oscuros.map((c) => esc(c.nombre)).join(', ')}.</p>` : ''}`;
+          })()}
           <dl class="breakdown">
             <div><dt>Costo</dt><dd>${money(m.costo)}</dd></div>
             <div><dt>Precio base (sin estampa)</dt><dd>${money(m.precio)}</dd></div>
@@ -3760,13 +3777,20 @@ fb.addEventListener('click', async () => {
             <div><dt>En stock</dt><dd>${stock} u.</dd></div>
           </dl>
           <p class="chip-list" style="margin:10px 0">${m.colores.map((c) => `<span class="color-name" style="font-size:12px"><i style="background:${c.hex}"></i>${esc(c.nombre)}</span>`).join(' ')}</p>
-          <p class="field-help">Talles: ${m.talles.map(esc).join(', ')}</p>
+          <p class="field-help">Talles: ${m.talles.map((t) => esc(talleTxt(t))).join(', ')}</p>
           ${gruposTalle(m).length ? `<dl class="breakdown" style="margin-top:8px">${gruposTalle(m).map((g) => `<div><dt>${g.ts.length > 1 ? `Talles ${esc(g.ts[0])} al ${esc(g.ts[g.ts.length - 1])}` : `Talle ${esc(g.ts[0])}`}</dt><dd>costo ${money(g.costo)} · venta ${money(g.precio)}</dd></div>`).join('')}</dl>` : ''}
           <div class="row-actions"><button type="button" class="panel-btn" data-edit="${m.id}">Editar</button></div>
         </section>`;
       }).join('')}</div>`;
     el.querySelector('[data-act="new"]').addEventListener('click', () => modeloForm());
     $$('[data-edit]', el).forEach((b) => b.addEventListener('click', () => modeloForm(b.dataset.edit)));
+    // Tela del modelo: se guarda en la configuración de la tienda (la tienda elige técnica y colores)
+    $$('[data-tela]', el).forEach((sel) => sel.addEventListener('change', async () => {
+      const t = Store.data.config.tienda || {};
+      await Store.setConfig('tienda', { ...t, telas: { ...(t.telas || {}), [sel.dataset.tela]: sel.value } });
+      toast(sel.value === 'poliester' ? 'Guardado: en la tienda va sublimado y con colores claros.' : 'Guardado: en la tienda va con estampado DTF.');
+      refresh();
+    }));
     // Mostrar u ocultar el modelo en la tienda (no toca el stock)
     $$('[data-vis]', el).forEach((c) => c.addEventListener('change', async () => {
       const m = modeloDe(c.dataset.vis);
@@ -3915,6 +3939,101 @@ fb.addEventListener('click', async () => {
   /* =========================================================
      12. AJUSTES
      ========================================================= */
+  /* ---------- Ajustes de la tienda: descuentos, otros productos y galería ----------
+     Todo se guarda en la configuración «tienda» (la tienda la lee sin iniciar sesión). */
+  const GAL_MAX = 12;
+  const guardarTienda = (cambios) => Store.setConfig('tienda', { ...(Store.data.config.tienda || {}), ...cambios });
+  function ajustesExtra(el) {
+    const t0 = Store.data.config.tienda || {};
+    // Descuentos por cantidad
+    const filas = TENeg.descuentos(t0).map((x) => ({ ...x }));
+    const drawDesc = () => {
+      $('#aj-desc-rows', el).innerHTML = filas.length ? filas.map((x, i) => `<div class="desc-row-ed" data-i="${i}">
+          <label>Desde <input type="number" data-k="desde" min="2" step="1" value="${x.desde}"> prendas</label>
+          <label><input type="number" data-k="pct" min="0" max="60" step="0.5" value="${x.pct}"> % menos</label>
+          <button type="button" class="icon-btn danger" aria-label="Quitar escalón">✕</button></div>`).join('') : '<p class="field-help">Sin descuento por cantidad.</p>';
+      $$('.desc-row-ed', el).forEach((r) => {
+        const i = Number(r.dataset.i);
+        $$('input', r).forEach((inp) => inp.addEventListener('change', () => { filas[i][inp.dataset.k] = Number(inp.value) || 0; }));
+        r.querySelector('button').addEventListener('click', () => { filas.splice(i, 1); drawDesc(); });
+      });
+    };
+    drawDesc();
+    $('#aj-desc-add', el).addEventListener('click', () => { const u = filas[filas.length - 1]; filas.push({ desde: u ? u.desde + 10 : 10, pct: u ? u.pct + 5 : 5 }); drawDesc(); });
+    $('#aj-desc-save', el).addEventListener('click', async () => {
+      const limpias = filas.map((x) => ({ desde: Math.round(x.desde), pct: Math.min(60, Math.max(0, x.pct)) })).filter((x) => x.desde > 1 && x.pct > 0).sort((a, b) => a.desde - b.desde);
+      await guardarTienda({ descuentos: limpias });
+      toast(limpias.length ? `Descuentos guardados: ${limpias.map((x) => `${x.desde}+ → ${x.pct} %`).join(', ')}.` : 'Sin descuento por cantidad.');
+      refresh();
+    });
+    // Otros productos
+    const otros = TENeg.otros(t0);
+    $('#aj-otros-rows', el).innerHTML = otros.map((o) => `<div class="otro-row" data-id="${o.id}">
+        <label class="tienda-switch"><input type="checkbox" data-k="on" ${o.on ? 'checked' : ''}><span>${esc(o.nombre)}</span></label>
+        <label>Desde $ <input type="number" data-k="precio" min="0" step="100" value="${Number(o.precio) || ''}" placeholder="consultar"></label></div>`).join('');
+    $('#aj-otros-save', el).addEventListener('click', async () => {
+      const v = {};
+      $$('.otro-row', el).forEach((r) => { v[r.dataset.id] = { on: $('[data-k="on"]', r).checked, precio: Math.max(0, Number($('[data-k="precio"]', r).value) || 0) }; });
+      await guardarTienda({ otros: v });
+      toast('Otros productos guardados.');
+    });
+    // Galería
+    const galeria = () => ((Store.data.config.tienda || {}).galeria || []).slice();
+    const drawGal = () => {
+      const g = galeria();
+      $('#aj-gal-list', el).innerHTML = g.length ? g.map((f, i) => `<figure data-i="${i}"><img src="${esc(f.url)}" alt="" loading="lazy">
+          <input type="text" data-k="texto" maxlength="60" value="${esc(f.texto || '')}" placeholder="Ej.: buzos egresados 2026" aria-label="Texto de la foto ${i + 1}">
+          <div><button type="button" class="icon-btn" data-mv="-1" aria-label="Mover antes" ${i ? '' : 'disabled'}>←</button><button type="button" class="icon-btn" data-mv="1" aria-label="Mover después" ${i < g.length - 1 ? '' : 'disabled'}>→</button><button type="button" class="icon-btn danger" data-del aria-label="Borrar foto">✕</button></div></figure>`).join('')
+        : '<p class="field-help">Todavía no hay fotos: la galería no se muestra en la portada.</p>';
+      $$('#aj-gal-list figure', el).forEach((fig) => {
+        const i = Number(fig.dataset.i);
+        $('[data-k="texto"]', fig).addEventListener('change', async (e) => { const g2 = galeria(); g2[i] = { ...g2[i], texto: e.target.value.trim() }; await guardarTienda({ galeria: g2 }); toast('Texto guardado.'); });
+        $$('[data-mv]', fig).forEach((b) => b.addEventListener('click', async () => { const g2 = galeria(), j = i + Number(b.dataset.mv); [g2[i], g2[j]] = [g2[j], g2[i]]; await guardarTienda({ galeria: g2 }); drawGal(); }));
+        $('[data-del]', fig).addEventListener('click', async () => {
+          if (!confirm('¿Borrar esta foto de la galería?')) return;
+          const g2 = galeria(), [f] = g2.splice(i, 1);
+          await guardarTienda({ galeria: g2 });
+          if (f.ruta && Store.sb) Store.sb.storage.from('pedidos').remove([f.ruta]).catch(() => {});
+          drawGal();
+        });
+      });
+    };
+    drawGal();
+    $('#aj-gal-file', el).addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []).slice(0, GAL_MAX - galeria().length);
+      e.target.value = '';
+      if (!files.length) { toast(`La galería ya tiene ${GAL_MAX} fotos.`, true); return; }
+      let ok = 0;
+      for (const f of files) {
+        try {
+          toast(`Subiendo foto ${ok + 1} de ${files.length}…`);
+          const foto = await subirFotoGaleria(f);
+          await guardarTienda({ galeria: [...galeria(), foto] });
+          ok++;
+        } catch (err) { toast('No se pudo subir ' + f.name + ': ' + (err.message || err), true); }
+      }
+      if (ok) toast(ok === 1 ? 'Foto agregada a la galería.' : `${ok} fotos agregadas a la galería.`);
+      drawGal();
+    });
+  }
+  /* Achica la foto (1200 px, JPG) y la sube. En la nube queda con un enlace firmado de larga duración
+     (el bucket es privado); en este dispositivo se guarda dentro de los datos. */
+  async function subirFotoGaleria(file) {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    if (Store.mode !== 'cloud') return { id: uid(), url: c.toDataURL('image/jpeg', 0.8), texto: '' };
+    const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82));
+    const ruta = `galeria/${uid()}.jpg`;
+    const { error } = await Store.sb.storage.from('pedidos').upload(ruta, blob, { contentType: 'image/jpeg' });
+    if (error) throw error;
+    const { data, error: e2 } = await Store.sb.storage.from('pedidos').createSignedUrl(ruta, 60 * 60 * 24 * 365 * 10);
+    if (e2) throw e2;
+    return { id: uid(), url: data.signedUrl, ruta, texto: '' };
+  }
+
   function renderAjustes(el) {
     const c = Store.conn() || {};
     const cloud = Store.mode === 'cloud';
@@ -3969,8 +4088,8 @@ fb.addEventListener('click', async () => {
         </section>
         <section class="box"><h2>🛍 Tienda para clientes</h2>
           <p>La tienda usa estos datos y los precios del cotizador. Los pedidos llegan a <b>Pedidos</b> con la imagen y la medida exacta.</p>
-          <label class="field"><span class="field-label">WhatsApp del negocio</span><input type="tel" id="aj-wa" placeholder="Ej.: 342 4123456" value="${esc(tienda.whatsapp || '')}"></label>
-          <p class="field-help">Al terminar el pedido, el cliente te avisa por este WhatsApp con un mensaje ya escrito.</p>
+          <div class="field"><span class="field-label">WhatsApp del negocio</span><b class="wa-fijo">${esc(waNegocioLindo())}</b></div>
+          <p class="field-help">Es el único número de toda la web (portada, tienda, DTF, stickers, recibos). Está guardado en un solo lugar, el archivo <code>tienda/config.js</code>: si algún día cambia, pedí que lo actualicen ahí.</p>
           <div class="grid-2" style="gap:10px">
             <label class="field"><span class="field-label">Alias para la seña</span><input type="text" id="aj-alias" placeholder="Ej.: tuestampasf" value="${esc(tienda.alias ?? 'tuestampasf')}"></label>
             <label class="field"><span class="field-label">Seña ($)</span><input type="number" id="aj-sena" min="0" step="500" value="${esc(tienda.sena ?? 10000)}"></label>
@@ -3996,9 +4115,31 @@ fb.addEventListener('click', async () => {
             <button type="button" class="panel-btn" id="aj-shop-copy">⧉ Copiar enlace de la tienda</button>
           </div>
         </section>
+        <section class="box" id="aj-cant"><h2>🏷 Precio por cantidad</h2>
+          <p>Descuento automático en la tienda según cuántas prendas lleva el pedido. También se muestra en la portada.</p>
+          <div id="aj-desc-rows"></div>
+          <div class="row-actions" style="justify-content:flex-start">
+            <button type="button" class="panel-btn" id="aj-desc-add">＋ Agregar escalón</button>
+            <button type="button" class="download" id="aj-desc-save">Guardar descuentos</button>
+          </div>
+          <p class="field-help">Ejemplo: desde 10 prendas, 5 %; desde 20, 10 %. Para no dar descuento, borrá todos los escalones y guardá.</p>
+        </section>
+        <section class="box" id="aj-otros"><h2>☕ Otros productos (sublimados)</h2>
+          <p>Aparecen en la portada con un botón de WhatsApp. Apagá los que no ofrezcas. Precio vacío = «Consultá el precio».</p>
+          <div id="aj-otros-rows"></div>
+          <button type="button" class="download" id="aj-otros-save">Guardar productos</button>
+        </section>
+        <section class="box" id="aj-gal"><h2>📸 Galería de trabajos</h2>
+          <p>Fotos reales de trabajos terminados. Se ven en la portada; si no cargás ninguna, la sección no aparece.</p>
+          <div class="gal-panel" id="aj-gal-list"></div>
+          <label class="panel-btn" style="cursor:pointer;margin-top:8px">＋ Subir fotos<input type="file" id="aj-gal-file" accept="image/jpeg,image/png,image/webp" multiple hidden></label>
+          <p class="field-help">Se achican solas para que la web cargue rápido. Hasta ${GAL_MAX} fotos.</p>
+        </section>
       </div>`;
+    ajustesExtra(el);
     $('#aj-wa-save', el).addEventListener('click', async () => {
-      await Store.setConfig('tienda', { ...tienda, whatsapp: $('#aj-wa', el).value.trim(), alias: $('#aj-alias', el).value.trim(), cbu: $('#aj-cbu', el).value.replace(/\D/g, '').slice(0, 22), titular: $('#aj-tit', el).value.trim(), sena: Math.max(0, Number($('#aj-sena', el).value) || 0), mp: $('#aj-mp', el).checked, mpRecargo: Math.min(30, Math.max(0, Number($('#aj-mp-rec', el).value) || 0)) });
+      const { whatsapp: _viejo, ...sinWa } = tienda;   // el número ya no se guarda acá (solo en tienda/config.js)
+      await Store.setConfig('tienda', { ...sinWa, alias: $('#aj-alias', el).value.trim(), cbu: $('#aj-cbu', el).value.replace(/\D/g, '').slice(0, 22), titular: $('#aj-tit', el).value.trim(), sena: Math.max(0, Number($('#aj-sena', el).value) || 0), mp: $('#aj-mp', el).checked, mpRecargo: Math.min(30, Math.max(0, Number($('#aj-mp-rec', el).value) || 0)) });
       toast('Datos de la tienda guardados.');
     });
     // Ejemplo en vivo del recargo de Mercado Pago
@@ -4104,6 +4245,7 @@ fb.addEventListener('click', async () => {
               if (error || !data || !data.length) break;
               for (const it of data) {
                 const ruta = carpeta ? `${carpeta}/${it.name}` : it.name;
+                if (ruta === 'galeria') continue;   // las fotos de la galería de trabajos se conservan
                 if (it.id) rutas.push(ruta); else if (nivel < 4) await listar(ruta, nivel + 1);
               }
               if (data.length < 1000) break;

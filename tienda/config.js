@@ -8,8 +8,10 @@ window.TIENDA_CONFIG = {
   // Supabase: Project URL y clave publishable (o anon public)
   supabaseUrl: 'https://mqbmmzoutrexqebszpqt.supabase.co',
   supabaseKey: 'sb_publishable_SbFNSnBsBg-4safCAEsErA_ZUFEMZ93',
-  // Tu WhatsApp con código de país, sin + ni espacios. Ej.: 5493424123456
-  whatsapp: '3425990005',
+  // WhatsApp del negocio: ÚNICO lugar donde se guarda el número.
+  // Lo usan la portada, la tienda, el DTF, los stickers, el pago y el panel (recibos y listas).
+  // Con código de área, sin 0 ni 15: 342 479-0005
+  whatsapp: '3424790005',
   instagram: 'tuestampasf',
   // Seña para confirmar los pedidos de la tienda (por transferencia)
   alias: 'tuestampasf',

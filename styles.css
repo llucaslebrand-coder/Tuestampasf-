@@ -1730,3 +1730,8 @@ kbd {
 .is-embed .topbar { padding-left: 14px; }
 .is-embed .page-heading h1 { font-size: 26px; }
 .is-embed .main-panel { padding-top: 18px; }
+
+/* ---------- Acceso del dueño: solo en el pie, chico y discreto ---------- */
+.admin-link { font-size: 11px; color: #9aa1b2 !important; text-decoration: none; opacity: .75; }
+.admin-link:hover, .admin-link:focus-visible { opacity: 1; text-decoration: underline; }
+.shop-foot { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; align-items: center; padding: 18px 16px 8px; color: #8a91a3; font-size: 12px; }
