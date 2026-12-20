@@ -157,7 +157,7 @@
     camiseta: '<svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M17 6 8 11 4 21l7 3v18h26V24l7-3-4-10-9-5c-1 3-4 5-7 5s-6-2-7-5Z"/><text x="24" y="35" text-anchor="middle" font-size="12" font-weight="800" fill="currentColor" stroke="none" font-family="Inter, Arial">10</text></svg>',
   };
   function renderOtros(tienda, wa) {
-    const lista = TENeg.otros(tienda).filter((o) => o.on);
+    const lista = TENeg.seccion(tienda, 'otros') ? TENeg.otros(tienda).filter((o) => o.on) : [];
     $('#otros').hidden = !lista.length;
     $('#otros-grid').innerHTML = lista.map((o) => `<article class="otro-card">
         <span class="otro-ico" aria-hidden="true">${ICONOS[o.icono] || ''}</span>
@@ -209,12 +209,20 @@
     d.addEventListener('touchend', (e) => { if (x0 === null || visorFotos.length < 2) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) mover(dx < 0 ? 1 : -1); x0 = null; });
   }
 
+  /* Secciones que el dueño ocultó en Panel → Ajustes → Secciones de la portada */
+  function renderSecciones(tienda) {
+    $('#grupos').hidden = !TENeg.seccion(tienda, 'grupos');
+    $('#tecnicas').hidden = !TENeg.seccion(tienda, 'tecnicas');
+    $$('a[href="#grupos"]').forEach((a) => { a.hidden = !TENeg.seccion(tienda, 'grupos'); });
+  }
+
   function pintarTodo({ modelo, cotizador, tienda }, wa) {
     renderColores(modelo.colores && modelo.colores.length ? modelo.colores : COLORES);
     pintarPrecios(modelo, cotizador);
     renderCantidad(tienda);
     renderOtros(tienda, wa);
     renderGaleria(tienda);
+    renderSecciones(tienda);
   }
 
   async function init() {

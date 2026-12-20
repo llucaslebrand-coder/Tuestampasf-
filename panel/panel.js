@@ -3786,7 +3786,7 @@ fb.addEventListener('click', async () => {
     $$('[data-edit]', el).forEach((b) => b.addEventListener('click', () => modeloForm(b.dataset.edit)));
     // Tela del modelo: se guarda en la configuración de la tienda (la tienda elige técnica y colores)
     $$('[data-tela]', el).forEach((sel) => sel.addEventListener('change', async () => {
-      const t = Store.data.config.tienda || {};
+      const t = Store.data.config.tienda || {};   // siempre la configuración actual
       await Store.setConfig('tienda', { ...t, telas: { ...(t.telas || {}), [sel.dataset.tela]: sel.value } });
       toast(sel.value === 'poliester' ? 'Guardado: en la tienda va sublimado y con colores claros.' : 'Guardado: en la tienda va con estampado DTF.');
       refresh();
@@ -3966,6 +3966,15 @@ fb.addEventListener('click', async () => {
       toast(limpias.length ? `Descuentos guardados: ${limpias.map((x) => `${x.desde}+ → ${x.pct} %`).join(', ')}.` : 'Sin descuento por cantidad.');
       refresh();
     });
+    // Secciones de la portada (prendidas salvo que se apaguen acá)
+    $('#aj-secc-rows', el).innerHTML = TENeg.SECCIONES.map((x) => `<div class="otro-row secc-row">
+        <label class="tienda-switch"><input type="checkbox" data-secc="${x.id}" ${TENeg.seccion(t0, x.id) ? 'checked' : ''}><span>${esc(x.nombre)}</span></label>
+        <small class="field-help" style="margin:0">${esc(x.ayuda)}</small></div>`).join('');
+    $$('[data-secc]', el).forEach((c) => c.addEventListener('change', async () => {
+      const t = Store.data.config.tienda || {};
+      await guardarTienda({ secciones: { ...(t.secciones || {}), [c.dataset.secc]: c.checked } });
+      toast(`${TENeg.SECCIONES.find((x) => x.id === c.dataset.secc).nombre}: ${c.checked ? 'se muestra' : 'oculta'} en la portada.`);
+    }));
     // Otros productos
     const otros = TENeg.otros(t0);
     $('#aj-otros-rows', el).innerHTML = otros.map((o) => `<div class="otro-row" data-id="${o.id}">
@@ -3973,9 +3982,10 @@ fb.addEventListener('click', async () => {
         <label>Desde $ <input type="number" data-k="precio" min="0" step="100" value="${Number(o.precio) || ''}" placeholder="consultar"></label></div>`).join('');
     $('#aj-otros-save', el).addEventListener('click', async () => {
       const v = {};
-      $$('.otro-row', el).forEach((r) => { v[r.dataset.id] = { on: $('[data-k="on"]', r).checked, precio: Math.max(0, Number($('[data-k="precio"]', r).value) || 0) }; });
+      $$('.otro-row[data-id]', el).forEach((r) => { v[r.dataset.id] = { on: $('[data-k="on"]', r).checked, precio: Math.max(0, Number($('[data-k="precio"]', r).value) || 0) }; });
       await guardarTienda({ otros: v });
-      toast('Otros productos guardados.');
+      const n = Object.values(v).filter((x) => x.on).length;
+      toast(n ? `Otros productos guardados: se muestran ${n}.` : 'Guardado: la sección «Otros productos» queda oculta.');
     });
     // Galería
     const galeria = () => ((Store.data.config.tienda || {}).galeria || []).slice();
@@ -4115,6 +4125,10 @@ fb.addEventListener('click', async () => {
             <button type="button" class="panel-btn" id="aj-shop-copy">⧉ Copiar enlace de la tienda</button>
           </div>
         </section>
+        <section class="box" id="aj-secc"><h2>🧩 Secciones de la portada</h2>
+          <p>Prendé o apagá cada sección. Se guarda al tocar el interruptor.</p>
+          <div id="aj-secc-rows"></div>
+        </section>
         <section class="box" id="aj-cant"><h2>🏷 Precio por cantidad</h2>
           <p>Descuento automático en la tienda según cuántas prendas lleva el pedido. También se muestra en la portada.</p>
           <div id="aj-desc-rows"></div>
@@ -4138,7 +4152,9 @@ fb.addEventListener('click', async () => {
       </div>`;
     ajustesExtra(el);
     $('#aj-wa-save', el).addEventListener('click', async () => {
-      const { whatsapp: _viejo, ...sinWa } = tienda;   // el número ya no se guarda acá (solo en tienda/config.js)
+      // Se parte de la configuración ACTUAL (no la de cuando se abrió Ajustes), para no pisar
+      // lo guardado después: otros productos, descuentos, galería, secciones y telas.
+      const { whatsapp: _viejo, ...sinWa } = Store.data.config.tienda || {};   // el número ya no se guarda acá (solo en tienda/config.js)
       await Store.setConfig('tienda', { ...sinWa, alias: $('#aj-alias', el).value.trim(), cbu: $('#aj-cbu', el).value.replace(/\D/g, '').slice(0, 22), titular: $('#aj-tit', el).value.trim(), sena: Math.max(0, Number($('#aj-sena', el).value) || 0), mp: $('#aj-mp', el).checked, mpRecargo: Math.min(30, Math.max(0, Number($('#aj-mp-rec', el).value) || 0)) });
       toast('Datos de la tienda guardados.');
     });

@@ -78,6 +78,15 @@
     { id: 'eventos', nombre: 'Eventos', texto: 'Cumpleaños, despedidas, viajes, maratones y peñas.', msg: '¡Hola Tu Estampa SF! Quiero cotizar remeras para un evento (__). Serían unas __ y las necesito para el __.' },
   ];
 
+  /* ---------- Secciones de la portada que se pueden ocultar desde el panel ---------- */
+  const SECCIONES = [
+    { id: 'grupos', nombre: 'Para quién (egresados, equipos, empresas, eventos)', ayuda: 'Los 4 botones de WhatsApp para pedidos grandes.' },
+    { id: 'otros', nombre: 'Otros productos (tazas, termos, camisetas)', ayuda: 'Además se puede apagar cada producto por separado.' },
+    { id: 'tecnicas', nombre: '¿DTF o sublimado? (explicación)', ayuda: 'Las dos tarjetas que explican la diferencia.' },
+  ];
+  /* Sin cargar = se muestra */
+  const seccion = (tienda, id) => (((tienda || {}).secciones || {})[id]) !== false;
+
   /* ---------- Precios de respaldo ----------
      Lo último que llegó de la base (modelos y configuración). Si la base
      falla o tarda, la web usa esto y nunca muestra precios vacíos. */
@@ -93,7 +102,7 @@
     LETRAS, letra, talle, rangoTalles,
     TECNICAS, TELAS, esClaro, tecnica,
     DESCUENTOS_INICIALES, descuentos, pctPara, proximo,
-    OTROS, otros, GRUPOS,
+    OTROS, otros, GRUPOS, SECCIONES, seccion,
     guardarCache, leerCache,
   };
 })();
