@@ -172,7 +172,41 @@
   function renderGaleria(tienda) {
     const fotos = ((tienda && tienda.galeria) || []).filter((f) => f && f.url);
     $('#trabajos').hidden = !fotos.length;
-    $('#galeria').innerHTML = fotos.map((f) => `<figure><img src="${esc(f.url)}" alt="${esc(f.texto || 'Trabajo de Tu Estampa SF')}" loading="lazy" decoding="async" width="600" height="600">${f.texto ? `<figcaption>${esc(f.texto)}</figcaption>` : ''}</figure>`).join('');
+    $('#galeria').innerHTML = fotos.map((f, i) => `<figure class="foto-marco">
+        <button type="button" class="foto-abrir" data-i="${i}" aria-label="Ver en grande${f.texto ? ': ' + esc(f.texto) : ''}">
+          <img src="${esc(f.url)}" alt="${esc(f.texto || 'Trabajo de Tu Estampa SF')}" loading="lazy" decoding="async">
+        </button>
+        <figcaption><span>${esc(f.texto || 'Tu Estampa SF')}</span><small>Nº ${String(i + 1).padStart(2, '0')}</small></figcaption>
+      </figure>`).join('');
+    $$('#galeria .foto-abrir').forEach((b) => b.addEventListener('click', () => abrirVisor(fotos, Number(b.dataset.i))));
+  }
+
+  /* Visor: la foto completa (sin recortar) sobre fondo oscuro, con anterior / siguiente y deslizar */
+  let visorFotos = [], visorI = 0;
+  function mostrarVisor() {
+    const f = visorFotos[visorI];
+    $('#visor-img').src = f.url;
+    $('#visor-img').alt = f.texto || 'Trabajo de Tu Estampa SF';
+    $('#visor-txt').textContent = `${f.texto || 'Tu Estampa SF'} · ${visorI + 1} de ${visorFotos.length}`;
+    $('#visor-prev').hidden = $('#visor-next').hidden = visorFotos.length < 2;
+  }
+  function abrirVisor(fotos, i) {
+    const d = $('#visor');
+    visorFotos = fotos; visorI = i;
+    mostrarVisor();
+    if (typeof d.showModal === 'function') d.showModal(); else window.open(fotos[i].url, '_blank', 'noopener');
+  }
+  function iniciarVisor() {
+    const d = $('#visor');
+    const mover = (k) => { visorI = (visorI + k + visorFotos.length) % visorFotos.length; mostrarVisor(); };
+    $('#visor-x').addEventListener('click', () => d.close());
+    $('#visor-prev').addEventListener('click', () => mover(-1));
+    $('#visor-next').addEventListener('click', () => mover(1));
+    d.addEventListener('click', (e) => { if (e.target === d) d.close(); });   // tocar afuera cierra
+    d.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') mover(-1); if (e.key === 'ArrowRight') mover(1); });
+    let x0 = null;
+    d.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+    d.addEventListener('touchend', (e) => { if (x0 === null || visorFotos.length < 2) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) mover(dx < 0 ? 1 : -1); x0 = null; });
   }
 
   function pintarTodo({ modelo, cotizador, tienda }, wa) {
@@ -193,6 +227,7 @@
     });
     if (wa) $('#wa-text').textContent = waPretty(wa);
     renderGrupos(wa);
+    iniciarVisor();
     // Primero lo último guardado (o los valores de siempre): nunca hay precios vacíos mientras carga
     pintarTodo(cacheGuardada() || { modelo: { precio: 20000, colores: COLORES }, cotizador: COTIZADOR, tienda: {} }, wa);
     pintarTodo(await cargarDatos(), wa);

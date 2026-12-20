@@ -203,8 +203,19 @@
         <p class="eyebrow">Hechos por nosotros</p>
         <h2 id="trabajos-title">Galería de trabajos</h2>
       </div>
-      <div class="galeria" id="galeria"><!-- Se completa desde inicio.js --></div>
+      <!-- Estudio: fondo iluminado y cada foto enmarcada; al tocarla se abre en grande -->
+      <div class="estudio">
+        <div class="galeria" id="galeria"><!-- Se completa desde inicio.js --></div>
+      </div>
     </section>
+
+    <!-- Visor de la galería (foto grande) -->
+    <dialog class="visor" id="visor" aria-label="Foto del trabajo">
+      <button type="button" class="visor-x" id="visor-x" aria-label="Cerrar">✕</button>
+      <button type="button" class="visor-nav visor-prev" id="visor-prev" aria-label="Foto anterior">‹</button>
+      <figure class="visor-marco"><img id="visor-img" alt=""><figcaption id="visor-txt"></figcaption></figure>
+      <button type="button" class="visor-nav visor-next" id="visor-next" aria-label="Foto siguiente">›</button>
+    </dialog>
 
     <!-- ===================== CÓMO FUNCIONA ===================== -->
     <section class="home-section how" id="como" aria-labelledby="como-title">

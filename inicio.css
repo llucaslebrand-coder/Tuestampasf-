@@ -256,12 +256,49 @@ body.home { padding-bottom: 0; }
 .grupo-wa:hover { background: #17834a; }
 .grupo-wa:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
 
-/* ---------- Galería de trabajos ---------- */
-.galeria { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 260px)); justify-content: center; gap: 12px; }
-.galeria figure { margin: 0; overflow: hidden; border-radius: 16px; background: #eceef2; }
-/* height:auto: si no, el alto 600 del HTML estira la foto en una tira */
-.galeria img { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; }
-.galeria figcaption { padding: 8px 10px; color: var(--muted); font-size: 13px; }
+/* ---------- Galería de trabajos: estudio fotográfico ----------
+   Fondo de estudio (papel continuo con luz de frente y piso), cada foto
+   como una copia impresa con marco blanco, sombra y su etiqueta. */
+.estudio {
+  position: relative; overflow: hidden; padding: 40px 26px 46px; border-radius: 28px;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 30%, rgba(255,255,255,.95), rgba(255,255,255,0) 70%),
+    linear-gradient(180deg, #dfe3ea 0%, #eef0f4 58%, #d3d8e1 58.2%, #e6e9ef 100%);
+  box-shadow: inset 0 0 90px rgba(27,42,110,.14);
+}
+.estudio::before {   /* foco de luz arriba */
+  content: ""; position: absolute; left: 50%; top: -60px; width: 70%; height: 140px; transform: translateX(-50%);
+  background: radial-gradient(ellipse at center, rgba(255,255,255,.9), rgba(255,255,255,0) 70%); pointer-events: none;
+}
+.galeria { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 30px 26px; }
+.galeria > .foto-marco { flex: 0 1 230px; min-width: 0; }
+.foto-marco { margin: 0; padding: 10px 10px 0; background: #fff; border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 12px 22px -6px rgba(20,28,60,.28), 0 26px 40px -22px rgba(20,28,60,.45);
+  transition: transform .25s ease, box-shadow .25s ease; }
+.foto-marco:nth-child(3n+1) { transform: rotate(-1.2deg); }
+.foto-marco:nth-child(3n+2) { transform: rotate(.8deg); }
+.foto-marco:nth-child(3n) { transform: rotate(-.4deg); }
+@media (hover: hover) { .foto-marco:hover { transform: translateY(-4px) rotate(0); box-shadow: 0 2px 4px rgba(0,0,0,.08), 0 22px 34px -8px rgba(20,28,60,.35); } }
+.foto-abrir { display: block; width: 100%; padding: 0; border: 0; background: #f1f2f5; cursor: zoom-in; }
+.foto-abrir:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+.galeria img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); }
+.foto-marco figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 10px 2px 12px; }
+.foto-marco figcaption span { color: var(--navy); font-family: Georgia, "Times New Roman", serif; font-size: 14px; font-style: italic; line-height: 1.3; }
+.foto-marco figcaption small { flex: none; color: #9aa1b2; font-size: 10.5px; font-weight: 700; letter-spacing: .12em; }
+
+/* Visor: la foto completa en grande */
+.visor { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border: 0; background: rgba(10,14,30,.94); color: #fff; }
+.visor[open] { display: flex; align-items: center; justify-content: center; }
+.visor::backdrop { background: rgba(10,14,30,.94); }
+.visor-marco { margin: 0; padding: 12px 12px 0; max-width: min(92vw, 900px); background: #fff; border-radius: 3px; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+.visor-marco img { display: block; max-width: 100%; max-height: calc(100dvh - 140px); margin: 0 auto; object-fit: contain; }
+.visor-marco figcaption { padding: 10px 2px 12px; color: var(--navy); font-family: Georgia, serif; font-style: italic; font-size: 15px; text-align: center; }
+.visor-x, .visor-nav { position: absolute; display: grid; place-items: center; width: 46px; height: 46px; border: 0; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; font-size: 22px; cursor: pointer; }
+.visor-x { top: 14px; right: 14px; }
+.visor-nav { top: 50%; transform: translateY(-50%); font-size: 34px; line-height: 1; }
+.visor-prev { left: 10px; } .visor-next { right: 10px; }
+.visor-x:focus-visible, .visor-nav:focus-visible { outline: 3px solid #fff; }
+.visor-nav[hidden] { display: none; }
 
 /* ---------- Precio por cantidad ---------- */
 .cant-tabla { margin: 18px 0; padding: 14px 16px; border-radius: 16px; background: #fff; border: 1px solid var(--line); }
@@ -276,7 +313,10 @@ body.home { padding-bottom: 0; }
 @media (max-width: 960px) {
   .grupo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .otros-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .galeria { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .estudio { padding: 28px 16px 34px; border-radius: 22px; }
+  .galeria { gap: 22px 16px; }
+  .galeria > .foto-marco { flex: 0 1 calc(50% - 8px); }
+  .galeria > .foto-marco:only-child { flex-basis: 78%; }
 }
 @media (max-width: 620px) {
   .tec-cards, .grupo-grid, .otros-grid { grid-template-columns: 1fr; }
