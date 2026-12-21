@@ -2985,6 +2985,7 @@ fb.addEventListener('click', async () => {
     modelo: null, colores: null, talles: null, copias: 1, porStock: false,
     hoja: 'a4-24', logo: true, precio: true, nombre: true, bordes: false, desde: 1, ajusteX: 0, ajusteY: 0, pagina: 0,
     estilo: 'marca',   // 'marca': colgante con logo, contactos y QR · 'clasica': solo stock
+    margen: 4,         // margen de seguridad (mm) dentro de cada etiqueta: la mayoría de las impresoras no llega al borde
   }, (() => { try { const s = JSON.parse(localStorage.getItem(LBL_KEY) || '{}'); delete s.modelo; delete s.colores; delete s.talles; delete s.pagina; return s; } catch (e) { return {}; } })());
   const guardarLbl = () => { try { const { modelo, colores, talles, pagina, ...rest } = lbl; localStorage.setItem(LBL_KEY, JSON.stringify(rest)); } catch (e) { /* sin almacenamiento */ } };
 
@@ -3122,6 +3123,13 @@ fb.addEventListener('click', async () => {
 
   /* Arma la lista de elementos de una etiqueta (en mm, origen arriba a la izquierda) */
   function dibujoEtiqueta(v, m, x0, y0, w, h, cfg) {
+    // Margen de seguridad: el diseño se achica hacia adentro para que ninguna impresora lo corte.
+    // Las líneas de corte siguen en el borde real de la etiqueta.
+    const borde = cfg.bordes ? [{ t: 'borde', x: x0 + 0.3, y: y0 + 0.3, w: w - 0.6, h: h - 0.6 }] : [];
+    const mg = clamp(Number(cfg.margen) || 0, 0, Math.min(w, h) / 4);
+    return [...borde, ...dibujoInterior(v, m, x0 + mg, y0 + mg, w - mg * 2, h - mg * 2, { ...cfg, bordes: false })];
+  }
+  function dibujoInterior(v, m, x0, y0, w, h, cfg) {
     // La colgante con marca necesita al menos ~50 × 28 mm; en hojas más chicas sale la clásica
     if (cfg.estilo === 'marca' && w >= 50 && h >= 28 && window.qrcode) return dibujoMarca(v, m, x0, y0, w, h, cfg);
     const out = [];
@@ -3564,6 +3572,8 @@ fb.addEventListener('click', async () => {
               <label class="check"><input type="checkbox" id="lb-precio" ${lbl.precio ? 'checked' : ''}> Precio</label>`}
               <label class="check"><input type="checkbox" id="lb-nombre" ${lbl.nombre ? 'checked' : ''}> Nombre del modelo</label>
               <label class="check"><input type="checkbox" id="lb-bordes" ${lbl.bordes || H.bordes ? 'checked' : ''} ${H.bordes ? 'disabled' : ''}> Líneas de corte</label>
+              <label class="field"><span class="field-label">Margen de seguridad</span><select id="lb-margen">${[0, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${Number(lbl.margen) === n ? 'selected' : ''}>${n ? `${n} mm${n === 4 ? ' (recomendado)' : ''}` : 'Sin margen'}</option>`).join('')}</select></label>
+              <p class="field-help full">Achica el diseño hacia adentro de cada etiqueta, porque la mayoría de las impresoras deja sin imprimir 3 a 5 mm del borde de la hoja. Si igual se corta algo, subilo a 5 o 6 mm.</p>
               <label class="field"><span class="field-label">Empezar en la etiqueta N°</span><input type="number" id="lb-desde" min="1" max="${porHoja}" value="${lbl.desde}"></label>
             </div>
             <details style="margin-top:8px"><summary><b>Ajuste fino de la impresora</b></summary>
@@ -3622,6 +3632,7 @@ fb.addEventListener('click', async () => {
     $('#lb-hoja', el).addEventListener('change', (e) => { lbl.hoja = e.target.value; lbl.desde = 1; lbl.pagina = 0; re(); });
     $('#lb-estilo', el).addEventListener('change', (e) => { lbl.estilo = e.target.value; re(); });
     [['#lb-logo', 'logo'], ['#lb-nombre', 'nombre'], ['#lb-precio', 'precio'], ['#lb-bordes', 'bordes']].forEach(([sel, k]) => { const c = $(sel, el); if (c) c.addEventListener('change', (e) => { lbl[k] = e.target.checked; re(); }); });
+    $('#lb-margen', el).addEventListener('change', (e) => { lbl.margen = Number(e.target.value) || 0; re(); });
     $('#lb-desde', el).addEventListener('change', (e) => { lbl.desde = clamp(Math.round(Number(e.target.value) || 1), 1, porHoja); re(); });
     $('#lb-ax', el).addEventListener('change', (e) => { lbl.ajusteX = clamp(Number(e.target.value) || 0, -15, 15); re(); });
     $('#lb-ay', el).addEventListener('change', (e) => { lbl.ajusteY = clamp(Number(e.target.value) || 0, -15, 15); re(); });
