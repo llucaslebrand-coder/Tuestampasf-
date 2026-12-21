@@ -2984,6 +2984,7 @@ fb.addEventListener('click', async () => {
   const lbl = Object.assign({
     modelo: null, colores: null, talles: null, copias: 1, porStock: false,
     hoja: 'a4-24', logo: true, precio: true, nombre: true, bordes: false, desde: 1, ajusteX: 0, ajusteY: 0, pagina: 0,
+    estilo: 'marca',   // 'marca': colgante con logo, contactos y QR · 'clasica': solo stock
   }, (() => { try { const s = JSON.parse(localStorage.getItem(LBL_KEY) || '{}'); delete s.modelo; delete s.colores; delete s.talles; delete s.pagina; return s; } catch (e) { return {}; } })());
   const guardarLbl = () => { try { const { modelo, colores, talles, pagina, ...rest } = lbl; localStorage.setItem(LBL_KEY, JSON.stringify(rest)); } catch (e) { /* sin almacenamiento */ } };
 
@@ -3035,8 +3036,93 @@ fb.addEventListener('click', async () => {
     return s + '…';
   }
 
+  /* ---------------------------------------------------------
+     Etiqueta colgante «con marca» (se cuelga con la pistola etiquetadora):
+     franja azul con el logo, «Estampados DTF y sublimados», Instagram y
+     WhatsApp; abajo el color, el talle grande, el código de barras a todo
+     el ancho disponible y un QR que abre la tienda. Sin precio.
+     Medidas pensadas para 70 × 37 mm; se escalan a otras hojas.
+     El extremo derecho de la franja queda libre para la pistola.
+     --------------------------------------------------------- */
+  const AZUL = [27 / 255, 42 / 255, 110 / 255], GRIS = [0.36, 0.39, 0.47], BLANCO = [1, 1, 1];
+  let qrCache = null;
+  /* Módulos del QR de la tienda, ya unidos en rectángulos por fila */
+  function qrTienda() {
+    if (qrCache) return qrCache;
+    const url = new URL('../tienda/index.html', location.href).href;
+    const q = window.qrcode(0, 'M');
+    q.addData(url); q.make();
+    const n = q.getModuleCount(), rects = [];
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (!q.isDark(r, c)) continue;
+        let e = c;
+        while (e + 1 < n && q.isDark(r, e + 1)) e++;
+        rects.push({ r, c, l: e - c + 1 });
+        c = e;
+      }
+    }
+    qrCache = { n, rects, url };
+    return qrCache;
+  }
+  const mezclar = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+  function dibujoMarca(v, m, x0, y0, w, h, cfg) {
+    const out = [];
+    const k = Math.min(w / 70, h / 37);
+    const pad = 2 * k;
+    const wa = waNegocioLindo();
+    if (cfg.bordes) out.push({ t: 'borde', x: x0 + 0.3, y: y0 + 0.3, w: w - 0.6, h: h - 0.6 });
+    // Franja con degradé (en tiras, para que el PDF sea liviano y vectorial)
+    const bandH = 10.5 * k, tiras = 28, c1 = [13 / 255, 79 / 255, 163 / 255], c2 = [63 / 255, 127 / 255, 208 / 255];
+    for (let i = 0; i < tiras; i++) {
+      const t = i / (tiras - 1);
+      const col = t < 0.65 ? mezclar(AZUL, c1, t / 0.65) : mezclar(c1, c2, (t - 0.65) / 0.35);
+      out.push({ t: 'caja', x: x0 + (w * i) / tiras, y: y0, w: w / tiras + 0.05, h: bandH, color: col });
+    }
+    // Logo redondo con aro blanco, apoyado sobre la franja
+    const d = 15 * k, lx = x0 + pad, ly = y0 + 1.6 * k;
+    out.push({ t: 'circulo', x: lx + d / 2, y: ly + d / 2, r: d / 2 + 0.7 * k, color: BLANCO });
+    out.push({ t: 'logo', x: lx, y: ly, s: d, redondo: true });
+    // Textos de la franja (el final queda libre para la pistola)
+    const tx = lx + d + 2 * k, libre = 6 * k, tw = x0 + w - libre - tx;
+    const pt1 = 7.2 * k, pt2 = 5.9 * k;
+    out.push({ t: 'texto', x: tx, y: y0 + 4.6 * k, pt: pt1, bold: true, color: BLANCO, s: recortar('Estampados DTF y sublimados', pt1, true, tw) });
+    out.push({ t: 'texto', x: tx, y: y0 + 8.5 * k, pt: pt2, bold: false, color: BLANCO, s: recortar(`@tuestampasf · WhatsApp ${wa}`, pt2, false, tw) });
+    // QR a la tienda, abajo a la derecha
+    const q = qrTienda();
+    const qs = Math.min(17.5 * k, h - bandH - 7.5 * k);
+    const qx = x0 + w - pad - qs, qy = y0 + bandH + 1.5 * k, mod = qs / q.n;
+    q.rects.forEach((r) => out.push({ t: 'caja', x: qx + r.c * mod, y: qy + r.r * mod, w: r.l * mod + 0.01, h: mod + 0.01, color: AZUL }));
+    const ptQ = 5.8 * k, cx = qx + qs / 2;
+    ['Escaneá y', 'diseñá la tuya'].forEach((l, i) => out.push({ t: 'texto', x: cx - anchoTexto(l, ptQ, true) / 2, y: qy + qs + 2.6 * k + i * 2.4 * k, pt: ptQ, bold: true, color: AZUL, s: l }));
+    // Color y talle (a la derecha del logo)
+    const colW = qx - 2 * k - tx;
+    const ptC = 6.3 * k;
+    const linea1 = cfg.nombre ? `${m.nombre} · ${v.color}` : v.color;
+    out.push({ t: 'texto', x: tx, y: y0 + bandH + 3.9 * k, pt: ptC, bold: false, color: GRIS, s: recortar(linea1, ptC, false, colW) });
+    const letra = window.TENeg ? TENeg.letra(v.talle) : '';
+    const tTalle = `TALLE ${v.talle}`, tLetra = letra ? ` (${letra})` : '';
+    let ptT = 17 * k;
+    const anchoT = (p) => anchoTexto(tTalle, p, true) + anchoTexto(tLetra, p * 0.55, true) + 0.6 * k;
+    while (ptT > 8 && anchoT(ptT) > colW) ptT -= 0.25;
+    const ty = y0 + bandH + 10.9 * k;
+    out.push({ t: 'texto', x: tx, y: ty, pt: ptT, bold: true, color: AZUL, s: tTalle });
+    if (tLetra) out.push({ t: 'texto', x: tx + anchoTexto(tTalle, ptT, true) + 0.6 * k, y: ty, pt: ptT * 0.55, bold: true, color: AZUL, s: tLetra });
+    // Código de barras: todo el ancho libre, desde el borde hasta el QR, y hasta abajo
+    const ptCod = 5 * k;
+    const bx = x0 + pad, bw = qx - 2 * k - bx;
+    const by = ty + 1.7 * k, codY = y0 + h - 1.1 * k;
+    const bh = codY - ptCod * 0.3528 - 0.7 * k - by;
+    const b = barras(v.codigo);
+    out.push({ t: 'barras', x: bx, y: by, h: Math.max(4, bh), mod: bw / b.total, bars: b.bars });
+    out.push({ t: 'texto', x: bx + bw / 2 - anchoTexto(v.codigo, ptCod, false) / 2, y: codY, pt: ptCod, bold: false, color: GRIS, s: v.codigo });
+    return out;
+  }
+
   /* Arma la lista de elementos de una etiqueta (en mm, origen arriba a la izquierda) */
   function dibujoEtiqueta(v, m, x0, y0, w, h, cfg) {
+    // La colgante con marca necesita al menos ~50 × 28 mm; en hojas más chicas sale la clásica
+    if (cfg.estilo === 'marca' && w >= 50 && h >= 28 && window.qrcode) return dibujoMarca(v, m, x0, y0, w, h, cfg);
     const out = [];
     const k = Math.min(h / 37, w / 70 * 1.25);
     const pad = Math.max(1.6, 2.4 * k);
@@ -3102,8 +3188,16 @@ fb.addEventListener('click', async () => {
     c.strokeStyle = '#000';
     items.forEach((it) => {
       if (it.t === 'borde') { c.save(); c.setLineDash([3, 3]); c.strokeStyle = '#999'; c.lineWidth = 1; c.strokeRect(it.x * s, it.y * s, it.w * s, it.h * s); c.restore(); }
-      if (it.t === 'logo' && logo) c.drawImage(logo.img, it.x * s, it.y * s, it.s * s, it.s * s);
-      if (it.t === 'texto') { c.font = `${it.bold ? 'bold ' : ''}${it.pt * 25.4 / 72 * s}px Arial, Helvetica, sans-serif`; c.fillText(it.s, it.x * s, it.y * s); }
+      const rgb = (col) => `rgb(${col.map((x) => Math.round(x * 255)).join(',')})`;
+      if (it.t === 'caja') { c.fillStyle = rgb(it.color || [0.93, 0.95, 0.98]); c.fillRect(it.x * s, it.y * s, it.w * s, it.h * s); c.fillStyle = '#000'; }
+      if (it.t === 'circulo') { c.fillStyle = rgb(it.color || [1, 1, 1]); c.beginPath(); c.arc(it.x * s, it.y * s, it.r * s, 0, Math.PI * 2); c.fill(); c.fillStyle = '#000'; }
+      if (it.t === 'logo' && logo) {
+        c.save();
+        if (it.redondo) { c.beginPath(); c.arc((it.x + it.s / 2) * s, (it.y + it.s / 2) * s, (it.s / 2) * s, 0, Math.PI * 2); c.clip(); }
+        c.drawImage(logo.img, it.x * s, it.y * s, it.s * s, it.s * s);
+        c.restore();
+      }
+      if (it.t === 'texto') { c.fillStyle = it.color ? rgb(it.color) : '#000'; c.font = `${it.bold ? 'bold ' : ''}${it.pt * 25.4 / 72 * s}px Arial, Helvetica, sans-serif`; c.fillText(it.s, it.x * s, it.y * s); c.fillStyle = '#000'; }
       if (it.t === 'barras') it.bars.forEach((b) => c.fillRect((it.x + b.x * it.mod) * s, it.y * s, Math.max(0.6, b.w * it.mod * s), it.h * s));
     });
   }
@@ -3139,8 +3233,16 @@ fb.addEventListener('click', async () => {
           const cx = Number(pt(it.x)), cy = Number(Y(it.y)), r = Number(pt(it.r)), k = r * 0.5523;
           s += `q ${(it.color || [1, 1, 1]).map((c) => c.toFixed(3)).join(' ')} rg ${cx + r} ${cy} m ${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} c ${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} c ${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r} c ${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} c f Q\n`;
         }
-        if (it.t === 'logo' && logo) s += `q ${pt(it.s)} 0 0 ${pt(it.s)} ${pt(it.x)} ${Y(it.y + it.s)} cm /Logo Do Q\n`;
+        if (it.t === 'logo' && logo) {
+          let clip = '';
+          if (it.redondo) {   // recorte redondo: el logo viene sobre un cuadrado blanco
+            const cx = Number(pt(it.x + it.s / 2)), cy = Number(Y(it.y + it.s / 2)), r = Number(pt(it.s / 2)), k = r * 0.5523;
+            clip = `${cx + r} ${cy} m ${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} c ${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} c ${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r} c ${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} c W n `;
+          }
+          s += `q ${clip}${pt(it.s)} 0 0 ${pt(it.s)} ${pt(it.x)} ${Y(it.y + it.s)} cm /Logo Do Q\n`;
+        }
         if (it.t === 'texto') s += `BT ${it.color ? `${it.color.map((c) => c.toFixed(3)).join(' ')} rg ` : '0 g '}/${it.bold ? 'F2' : 'F1'} ${it.pt.toFixed(2)} Tf ${pt(it.x)} ${Y(it.y)} Td (${enc(it.s)}) Tj ET\n`;
+        if (it.t === 'barras') s += '0 g\n';   // barras siempre en negro (el texto anterior pudo dejar otro color)
         if (it.t === 'barras') it.bars.forEach((b) => { s += `${pt(it.x + b.x * it.mod)} ${Y(it.y + it.h)} ${pt(b.w * it.mod)} ${pt(it.h)} re f\n`; });
       });
       const content = add({ stream: s });
@@ -3443,9 +3545,14 @@ fb.addEventListener('click', async () => {
           <section class="box"><h2>Hoja y diseño</h2>
             <div class="form-grid">
               <label class="field full"><span class="field-label">Tipo de hoja A4</span><select id="lb-hoja">${Object.entries(HOJAS).map(([k, h]) => `<option value="${k}" ${k === lbl.hoja ? 'selected' : ''}>${h.label}</option>`).join('')}</select></label>
+              <label class="field full"><span class="field-label">Diseño</span><select id="lb-estilo">
+                <option value="marca" ${lbl.estilo === 'marca' ? 'selected' : ''}>Colgante con marca: logo, Instagram, WhatsApp y QR a la tienda</option>
+                <option value="clasica" ${lbl.estilo !== 'marca' ? 'selected' : ''}>Clásica: solo para el stock</option></select></label>
+              ${lbl.estilo === 'marca' && (H.w < 50 || H.h < 28) ? '<p class="field-help full">Esta hoja es muy chica para la colgante con marca: sale la clásica. Usá la de 24 por hoja (70 × 37 mm).</p>' : ''}
+              ${lbl.estilo === 'marca' ? '<p class="field-help full">Sin precio, porque queda colgada en la remera. El extremo derecho de la franja azul queda libre para la pistola etiquetadora.</p>' : `
               <label class="check"><input type="checkbox" id="lb-logo" ${lbl.logo ? 'checked' : ''}> Logo</label>
+              <label class="check"><input type="checkbox" id="lb-precio" ${lbl.precio ? 'checked' : ''}> Precio</label>`}
               <label class="check"><input type="checkbox" id="lb-nombre" ${lbl.nombre ? 'checked' : ''}> Nombre del modelo</label>
-              <label class="check"><input type="checkbox" id="lb-precio" ${lbl.precio ? 'checked' : ''}> Precio</label>
               <label class="check"><input type="checkbox" id="lb-bordes" ${lbl.bordes || H.bordes ? 'checked' : ''} ${H.bordes ? 'disabled' : ''}> Líneas de corte</label>
               <label class="field"><span class="field-label">Empezar en la etiqueta N°</span><input type="number" id="lb-desde" min="1" max="${porHoja}" value="${lbl.desde}"></label>
             </div>
@@ -3472,8 +3579,11 @@ fb.addEventListener('click', async () => {
         </section>
       </div>`;
 
-    try { await loadScript('../vendor/jsbarcode.min.js'); } catch (e) { $('#lb-npag', el).textContent = 'no se pudo cargar el generador de códigos'; return; }
-    const logo = lbl.logo ? await cargarLogo() : null;
+    try {
+      await loadScript('../vendor/jsbarcode.min.js');
+      if (lbl.estilo === 'marca') await loadScript('../vendor/qrcode.js');
+    } catch (e) { $('#lb-npag', el).textContent = 'no se pudo cargar el generador de códigos'; return; }
+    const logo = lbl.logo || lbl.estilo === 'marca' ? await cargarLogo() : null;
     const pages = lista.length ? paginar(lista, m, lbl) : [];
     lbl.pagina = clamp(lbl.pagina || 0, 0, Math.max(0, pages.length - 1));
     const cv = $('#lb-canvas', el);
@@ -3500,7 +3610,8 @@ fb.addEventListener('click', async () => {
     $('#lb-cop', el).addEventListener('change', (e) => { lbl.copias = clamp(Math.round(Number(e.target.value) || 1), 1, 50); re(); });
     $('#lb-stock', el).addEventListener('change', (e) => { lbl.porStock = e.target.checked; re(); });
     $('#lb-hoja', el).addEventListener('change', (e) => { lbl.hoja = e.target.value; lbl.desde = 1; lbl.pagina = 0; re(); });
-    [['#lb-logo', 'logo'], ['#lb-nombre', 'nombre'], ['#lb-precio', 'precio'], ['#lb-bordes', 'bordes']].forEach(([sel, k]) => $(sel, el).addEventListener('change', (e) => { lbl[k] = e.target.checked; re(); }));
+    $('#lb-estilo', el).addEventListener('change', (e) => { lbl.estilo = e.target.value; re(); });
+    [['#lb-logo', 'logo'], ['#lb-nombre', 'nombre'], ['#lb-precio', 'precio'], ['#lb-bordes', 'bordes']].forEach(([sel, k]) => { const c = $(sel, el); if (c) c.addEventListener('change', (e) => { lbl[k] = e.target.checked; re(); }); });
     $('#lb-desde', el).addEventListener('change', (e) => { lbl.desde = clamp(Math.round(Number(e.target.value) || 1), 1, porHoja); re(); });
     $('#lb-ax', el).addEventListener('change', (e) => { lbl.ajusteX = clamp(Number(e.target.value) || 0, -15, 15); re(); });
     $('#lb-ay', el).addEventListener('change', (e) => { lbl.ajusteY = clamp(Number(e.target.value) || 0, -15, 15); re(); });
