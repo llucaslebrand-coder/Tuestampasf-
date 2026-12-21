@@ -3090,11 +3090,11 @@ fb.addEventListener('click', async () => {
     out.push({ t: 'texto', x: tx, y: y0 + 8.5 * k, pt: pt2, bold: false, color: BLANCO, s: recortar(`@tuestampasf · WhatsApp ${wa}`, pt2, false, tw) });
     // QR a la tienda, abajo a la derecha
     const q = qrTienda();
-    const qs = Math.min(17.5 * k, h - bandH - 7.5 * k);
+    const qs = Math.min(16.6 * k, h - bandH - 8.4 * k);
     const qx = x0 + w - pad - qs, qy = y0 + bandH + 1.5 * k, mod = qs / q.n;
     q.rects.forEach((r) => out.push({ t: 'caja', x: qx + r.c * mod, y: qy + r.r * mod, w: r.l * mod + 0.01, h: mod + 0.01, color: AZUL }));
     const ptQ = 5.8 * k, cx = qx + qs / 2;
-    ['Escaneá y', 'diseñá la tuya'].forEach((l, i) => out.push({ t: 'texto', x: cx - anchoTexto(l, ptQ, true) / 2, y: qy + qs + 2.6 * k + i * 2.4 * k, pt: ptQ, bold: true, color: AZUL, s: l }));
+    ['Escaneá y', 'diseñá la tuya'].forEach((l, i) => out.push({ t: 'texto', x: cx - anchoTexto(l, ptQ, true) / 2, y: qy + qs + 2.5 * k + i * 2.3 * k, pt: ptQ, bold: true, color: AZUL, s: l }));
     // Color y talle (a la derecha del logo)
     const colW = qx - 2 * k - tx;
     const ptC = 6.3 * k;
@@ -3103,15 +3103,16 @@ fb.addEventListener('click', async () => {
     const letra = window.TENeg ? TENeg.letra(v.talle) : '';
     const tTalle = `TALLE ${v.talle}`, tLetra = letra ? ` (${letra})` : '';
     let ptT = 17 * k;
-    const anchoT = (p) => anchoTexto(tTalle, p, true) + anchoTexto(tLetra, p * 0.55, true) + 0.6 * k;
+    const anchoT = (p) => (anchoTexto(tTalle, p, true) + anchoTexto('  ' + tLetra.trim(), p * 0.55, true)) * 1.08;   // 8 % de margen por la fuente del visor
     while (ptT > 8 && anchoT(ptT) > colW) ptT -= 0.25;
     const ty = y0 + bandH + 10.9 * k;
-    out.push({ t: 'texto', x: tx, y: ty, pt: ptT, bold: true, color: AZUL, s: tTalle });
-    if (tLetra) out.push({ t: 'texto', x: tx + anchoTexto(tTalle, ptT, true) + 0.6 * k, y: ty, pt: ptT * 0.55, bold: true, color: AZUL, s: tLetra });
+    // Talle y letra van en un solo texto con dos tamaños: así quedan separados en cualquier visor,
+    // aunque use una letra más ancha que la calculada acá
+    out.push({ t: 'talle', x: tx, y: ty, color: AZUL, a: { s: tTalle, pt: ptT }, b: tLetra ? { s: '  ' + tLetra.trim(), pt: ptT * 0.55 } : null });
     // Código de barras: todo el ancho libre, desde el borde hasta el QR, y hasta abajo
     const ptCod = 5 * k;
     const bx = x0 + pad, bw = qx - 2 * k - bx;
-    const by = ty + 1.7 * k, codY = y0 + h - 1.1 * k;
+    const by = ty + 1.7 * k, codY = y0 + h - 1.9 * k;
     const bh = codY - ptCod * 0.3528 - 0.7 * k - by;
     const b = barras(v.codigo);
     out.push({ t: 'barras', x: bx, y: by, h: Math.max(4, bh), mod: bw / b.total, bars: b.bars });
@@ -3199,6 +3200,14 @@ fb.addEventListener('click', async () => {
       }
       if (it.t === 'texto') { c.fillStyle = it.color ? rgb(it.color) : '#000'; c.font = `${it.bold ? 'bold ' : ''}${it.pt * 25.4 / 72 * s}px Arial, Helvetica, sans-serif`; c.fillText(it.s, it.x * s, it.y * s); c.fillStyle = '#000'; }
       if (it.t === 'barras') it.bars.forEach((b) => c.fillRect((it.x + b.x * it.mod) * s, it.y * s, Math.max(0.6, b.w * it.mod * s), it.h * s));
+      if (it.t === 'talle') {
+        c.fillStyle = rgb(it.color);
+        c.font = `bold ${it.a.pt * 25.4 / 72 * s}px Arial, Helvetica, sans-serif`;
+        c.fillText(it.a.s, it.x * s, it.y * s);
+        const dx = c.measureText(it.a.s).width;
+        if (it.b) { c.font = `bold ${it.b.pt * 25.4 / 72 * s}px Arial, Helvetica, sans-serif`; c.fillText(it.b.s, it.x * s + dx, it.y * s); }
+        c.fillStyle = '#000';
+      }
     });
   }
 
@@ -3242,6 +3251,7 @@ fb.addEventListener('click', async () => {
           s += `q ${clip}${pt(it.s)} 0 0 ${pt(it.s)} ${pt(it.x)} ${Y(it.y + it.s)} cm /Logo Do Q\n`;
         }
         if (it.t === 'texto') s += `BT ${it.color ? `${it.color.map((c) => c.toFixed(3)).join(' ')} rg ` : '0 g '}/${it.bold ? 'F2' : 'F1'} ${it.pt.toFixed(2)} Tf ${pt(it.x)} ${Y(it.y)} Td (${enc(it.s)}) Tj ET\n`;
+        if (it.t === 'talle') s += `BT ${it.color.map((c) => c.toFixed(3)).join(' ')} rg /F2 ${it.a.pt.toFixed(2)} Tf ${pt(it.x)} ${Y(it.y)} Td (${enc(it.a.s)}) Tj${it.b ? ` /F2 ${it.b.pt.toFixed(2)} Tf (${enc(it.b.s)}) Tj` : ''} ET\n`;
         if (it.t === 'barras') s += '0 g\n';   // barras siempre en negro (el texto anterior pudo dejar otro color)
         if (it.t === 'barras') it.bars.forEach((b) => { s += `${pt(it.x + b.x * it.mod)} ${Y(it.y + it.h)} ${pt(b.w * it.mod)} ${pt(it.h)} re f\n`; });
       });
