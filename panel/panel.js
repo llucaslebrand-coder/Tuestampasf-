@@ -3041,7 +3041,7 @@ fb.addEventListener('click', async () => {
      Etiqueta colgante «con marca» (se cuelga con la pistola etiquetadora):
      franja azul con el logo, «Estampados DTF y sublimados», Instagram y
      WhatsApp; abajo el color, el talle grande, el código de barras a todo
-     el ancho disponible y un QR que abre la tienda. Sin precio.
+     el ancho disponible y un QR que abre la portada de la web. Sin precio.
      Medidas pensadas para 70 × 37 mm; se escalan a otras hojas.
      El extremo derecho de la franja queda libre para la pistola.
      --------------------------------------------------------- */
@@ -3050,7 +3050,8 @@ fb.addEventListener('click', async () => {
   /* Módulos del QR de la tienda, ya unidos en rectángulos por fila */
   function qrTienda() {
     if (qrCache) return qrCache;
-    const url = new URL('../tienda/index.html', location.href).href;
+    // La portada: muestra todo (remeras, DTF, stickers, galería, WhatsApp e Instagram)
+    const url = new URL('../', location.href).href;
     const q = window.qrcode(0, 'M');
     q.addData(url); q.make();
     const n = q.getModuleCount(), rects = [];
@@ -3089,13 +3090,13 @@ fb.addEventListener('click', async () => {
     const pt1 = 7.2 * k, pt2 = 5.9 * k;
     out.push({ t: 'texto', x: tx, y: y0 + 4.6 * k, pt: pt1, bold: true, color: BLANCO, s: recortar('Estampados DTF y sublimados', pt1, true, tw) });
     out.push({ t: 'texto', x: tx, y: y0 + 8.5 * k, pt: pt2, bold: false, color: BLANCO, s: recortar(`@tuestampasf · WhatsApp ${wa}`, pt2, false, tw) });
-    // QR a la tienda, abajo a la derecha
+    // QR a la portada, abajo a la derecha
     const q = qrTienda();
     const qs = Math.min(16.6 * k, h - bandH - 8.4 * k);
     const qx = x0 + w - pad - qs, qy = y0 + bandH + 1.5 * k, mod = qs / q.n;
     q.rects.forEach((r) => out.push({ t: 'caja', x: qx + r.c * mod, y: qy + r.r * mod, w: r.l * mod + 0.01, h: mod + 0.01, color: AZUL }));
     const ptQ = 5.8 * k, cx = qx + qs / 2;
-    ['Escaneá y', 'diseñá la tuya'].forEach((l, i) => out.push({ t: 'texto', x: cx - anchoTexto(l, ptQ, true) / 2, y: qy + qs + 2.5 * k + i * 2.3 * k, pt: ptQ, bold: true, color: AZUL, s: l }));
+    ['Escaneá y', 'conocé más'].forEach((l, i) => out.push({ t: 'texto', x: cx - anchoTexto(l, ptQ, true) / 2, y: qy + qs + 2.5 * k + i * 2.3 * k, pt: ptQ, bold: true, color: AZUL, s: l }));
     // Color y talle (a la derecha del logo)
     const colW = qx - 2 * k - tx;
     const ptC = 6.3 * k;
@@ -3564,7 +3565,7 @@ fb.addEventListener('click', async () => {
             <div class="form-grid">
               <label class="field full"><span class="field-label">Tipo de hoja A4</span><select id="lb-hoja">${Object.entries(HOJAS).map(([k, h]) => `<option value="${k}" ${k === lbl.hoja ? 'selected' : ''}>${h.label}</option>`).join('')}</select></label>
               <label class="field full"><span class="field-label">Diseño</span><select id="lb-estilo">
-                <option value="marca" ${lbl.estilo === 'marca' ? 'selected' : ''}>Colgante con marca: logo, Instagram, WhatsApp y QR a la tienda</option>
+                <option value="marca" ${lbl.estilo === 'marca' ? 'selected' : ''}>Colgante con marca: logo, Instagram, WhatsApp y QR a la web</option>
                 <option value="clasica" ${lbl.estilo !== 'marca' ? 'selected' : ''}>Clásica: solo para el stock</option></select></label>
               ${lbl.estilo === 'marca' && (H.w < 50 || H.h < 28) ? '<p class="field-help full">Esta hoja es muy chica para la colgante con marca: sale la clásica. Usá la de 24 por hoja (70 × 37 mm).</p>' : ''}
               ${lbl.estilo === 'marca' ? '<p class="field-help full">Sin precio, porque queda colgada en la remera. El extremo derecho de la franja azul queda libre para la pistola etiquetadora.</p>' : `
